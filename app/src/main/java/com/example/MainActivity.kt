@@ -77,6 +77,7 @@ import com.example.ui.screens.CallScreeningScreen
 import com.example.ui.screens.ExpenseTrackerScreen
 import com.example.ui.screens.VoiceMemoScreen
 import com.example.ui.screens.SocialEngagementScreen
+import com.example.ui.screens.NumberIntelligenceScreen
 import com.example.ui.theme.HelpMeBroTheme
 
 private data class AppTab(
@@ -242,6 +243,10 @@ fun HelpMeBroApp(
             SocialEngagementScreen { currentSubScreen = "MAIN" }
             return@BoxWithConstraints
         }
+        if (currentSubScreen == "NUMBER_INTELLIGENCE") {
+            NumberIntelligenceScreen { currentSubScreen = "MAIN" }
+            return@BoxWithConstraints
+        }
 
         val useRail = maxWidth >= 840.dp
 
@@ -404,6 +409,7 @@ fun HelpMeBroApp(
                             onOpenExpenseTracker = { currentSubScreen = "EXPENSE" },
                             onOpenVoiceMemo = { currentSubScreen = "VOICE_MEMO" },
                             onOpenSocialEngagement = { currentSubScreen = "SOCIAL" },
+                            onOpenNumberIntelligence = { currentSubScreen = "NUMBER_INTELLIGENCE" },
                             modifier = Modifier.weight(1f)
                         )
                     } else {

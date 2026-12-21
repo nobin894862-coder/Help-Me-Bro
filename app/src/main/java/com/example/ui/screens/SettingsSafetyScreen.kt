@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -88,6 +90,7 @@ fun SettingsSafetyScreen(
     onOpenExpenseTracker: () -> Unit = {},
     onOpenVoiceMemo: () -> Unit = {},
     onOpenSocialEngagement: () -> Unit = {},
+    onOpenNumberIntelligence: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -581,6 +584,24 @@ fun SettingsSafetyScreen(
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("সোশ্যাল", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onOpenNumberIntelligence,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("open_number_intelligence_btn"),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF))
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF070B12), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("নম্বর ট্র্যাকিং ও ইন্টেলিজেন্স", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF070B12))
                     }
                 }
             }
