@@ -70,6 +70,7 @@ fun SettingsSafetyScreen(
     subAgents: List<SubAgentInfo>,
     isAccessibilityConnected: Boolean,
     isAccessibilityEnabledInSystem: Boolean,
+    isNotificationListenerReady: Boolean = false,
     onSaveSettings: (AgentSettingsEntity) -> Unit,
     onStartBreakNow: () -> Unit,
     onSetVoiceLanguage: (String) -> Unit,
@@ -132,6 +133,38 @@ fun SettingsSafetyScreen(
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },
                     testTag = "open_accessibility_settings_btn"
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                PermissionRow(
+                    title = "Notification Listener (মেসেজ গার্ড)",
+                    subtitle = "৭টি নির্ধারিত অ্যাপের নোটিফিকেশন ১০০% লোকালি পড়ে সবুজ/হলুদ/লাল সাজায়।",
+                    isOk = isNotificationListenerReady,
+                    okLabel = "চালু",
+                    pendingLabel = "চালু করুন",
+                    onClick = {
+                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    },
+                    testTag = "open_notification_listener_settings_btn"
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                PermissionRow(
+                    title = "অন-স্ক্রিন ফ্লোটিং ওভারলে",
+                    subtitle = "কোটেক্স বা এপেক্সপালসের ওপর ফ্লোটিং মিনি HUD ও কুইক কিল-সুইচ দেখানোর জন্য।",
+                    isOk = com.example.core.service.FloatingCockpitController.canDrawOverlays(context),
+                    okLabel = "অনুমোদিত",
+                    pendingLabel = "অনুমতি দিন",
+                    onClick = {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                        context.startActivity(intent)
+                    },
+                    testTag = "overlay_permission_btn"
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -426,7 +459,7 @@ fun SettingsSafetyScreen(
                 icon = Icons.Default.Extension
             ) {
                 Text(
-                    text = "মেইন অর্কেস্ট্রেটরের নিচে সহজে নতুন সাব-এজেন্ট যোগ করা যাবে। এখন ৩টি মডিউলই (কন্ট্রোল, অ্যানালাইসিস ও ডেমো ট্রেড/লগ) সক্রিয়।",
+                    text = "মেইন অর্কেস্ট্রেটরের নিচে ট্রেডিং অপারেটর (৩টি) এবং ফোন অ্যাসিস্ট্যান্ট (মেসেজ গার্ড, কনটেন্ট রাইটার ও ডেইলি অ্যাসিস্ট্যান্ট) — সব মডিউল সক্রিয়।",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -8,19 +13,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -170,6 +181,135 @@ fun MetricBox(
                 color = valueColor,
                 maxLines = 1
             )
+        }
+    }
+}
+
+@Composable
+fun PulsingCockpitBeacon(
+    color: Color = MaterialTheme.colorScheme.primary,
+    active: Boolean = true,
+    sizeDp: Int = 10,
+    modifier: Modifier = Modifier
+) {
+    if (!active) {
+        Box(
+            modifier = modifier
+                .size(sizeDp.dp)
+                .clip(CircleShape)
+                .background(color.copy(alpha = 0.5f))
+        )
+        return
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "beacon_transition")
+    val scale by infiniteTransition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "beacon_scale"
+    )
+    val alpha by infiniteTransition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "beacon_alpha"
+    )
+
+    Box(
+        modifier = modifier
+            .size(sizeDp.dp)
+            .scale(scale)
+            .clip(CircleShape)
+            .background(color.copy(alpha = alpha))
+    )
+}
+
+@Composable
+fun CockpitMiniHudCard(
+    currentPair: String,
+    isDemoVerified: Boolean,
+    runStatus: String,
+    isFloatingOverlayRunning: Boolean,
+    onToggleOverlay: () -> Unit,
+    onCyclePair: () -> Unit,
+    onKillSwitch: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    PulsingCockpitBeacon(
+                        color = if (isDemoVerified) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
+                        active = true,
+                        sizeDp = 10
+                    )
+                    Text(
+                        text = "ককপিট HUD: $currentPair",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                StatusPill(
+                    text = if (isDemoVerified) "DEMO লাইভ" else runStatus,
+                    color = if (isDemoVerified) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
+                    containerColor = if (isDemoVerified) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
+                    leadingDot = false
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onCyclePair,
+                    modifier = Modifier.height(44.dp)
+                ) {
+                    Text("পেয়ার বদল")
+                }
+                OutlinedButton(
+                    onClick = onToggleOverlay,
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) {
+                    Text(if (isFloatingOverlayRunning) "ফ্লোটিং বন্ধ" else "স্ক্রিন ওভারলে চালু")
+                }
+                Button(
+                    onClick = onKillSwitch,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.height(44.dp)
+                ) {
+                    Text("STOP")
+                }
+            }
         }
     }
 }

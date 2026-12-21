@@ -9,21 +9,27 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -32,6 +38,9 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -39,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -51,12 +61,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.ai.configureAppCheck
 import com.example.core.service.AgentForegroundService
+import com.example.ui.AssistantViewModel
 import com.example.ui.MainViewModel
 import com.example.ui.components.FullScreenChatDialog
 import com.example.ui.components.OnboardingWizardDialog
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LogsReportScreen
+import com.example.core.safety.AppSecurityManager
+import com.example.ui.screens.AppLockScreen
+import com.example.ui.screens.MessageGuardScreen
+import com.example.ui.screens.SecurityVaultScreen
 import com.example.ui.screens.SettingsSafetyScreen
+import com.example.ui.screens.WriterDayScreen
 import com.example.ui.theme.HelpMeBroTheme
 
 private data class AppTab(
@@ -67,18 +83,21 @@ private data class AppTab(
 )
 
 private val appTabs = listOf(
-    AppTab(R.string.tab_dashboard, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "tab_dashboard"),
-    AppTab(R.string.tab_logs, Icons.Filled.Analytics, Icons.Outlined.Analytics, "tab_logs"),
-    AppTab(R.string.tab_settings, Icons.Filled.Security, Icons.Outlined.Security, "tab_settings")
+    AppTab(R.string.tab_trade, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "tab_trade"),
+    AppTab(R.string.tab_guard, Icons.Filled.Shield, Icons.Outlined.Shield, "tab_guard"),
+    AppTab(R.string.tab_writer, Icons.Filled.EditNote, Icons.Outlined.EditNote, "tab_writer"),
+    AppTab(R.string.tab_more, Icons.Filled.Analytics, Icons.Outlined.Analytics, "tab_more")
 )
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Mandatory Firebase App Check wiring with launch intent BEFORE UI or ViewModels.
+        // STEP 1: Mandatory AppSecurityManager & Firebase App Check wiring BEFORE UI.
+        AppSecurityManager.init(this)
         configureAppCheck(this, intent)
         AgentForegroundService.ensureNotificationChannels(this)
+        updateFlagSecure(AppSecurityManager.securityConfig.value.flagSecureAntiSnoop)
 
         enableEdgeToEdge()
         setContent {
@@ -87,10 +106,27 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStop() {
+        super.onStop()
+        AppSecurityManager.onAppBackgrounded()
+    }
+
+    fun updateFlagSecure(enable: Boolean) {
+        if (enable) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HelpMeBroApp(vm: MainViewModel = viewModel()) {
+fun HelpMeBroApp(
+    vm: MainViewModel = viewModel(),
+    assistantVm: AssistantViewModel = viewModel()
+) {
     val orchState by vm.orchestratorState.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val logs by vm.logs.collectAsStateWithLifecycle()
@@ -104,9 +140,56 @@ fun HelpMeBroApp(vm: MainViewModel = viewModel()) {
     val isAccessibilityConnected by vm.isAccessibilityConnected.collectAsStateWithLifecycle()
     val toastMessage by vm.toastMessage.collectAsStateWithLifecycle()
 
+    val assistantConfig by assistantVm.config.collectAsStateWithLifecycle()
+    val guardedMessages by assistantVm.guardedMessages.collectAsStateWithLifecycle()
+    val trustedContacts by assistantVm.trustedContacts.collectAsStateWithLifecycle()
+    val dailyTasks by assistantVm.dailyTasks.collectAsStateWithLifecycle()
+    val listenerConnected by assistantVm.listenerConnected.collectAsStateWithLifecycle()
+    val testResults by assistantVm.testResults.collectAsStateWithLifecycle()
+    val customTestResult by assistantVm.customTestResult.collectAsStateWithLifecycle()
+    val postDraftState by assistantVm.postDraftState.collectAsStateWithLifecycle()
+    val selectedDraft by assistantVm.selectedDraft.collectAsStateWithLifecycle()
+    val pickedImageUri by assistantVm.pickedImageUri.collectAsStateWithLifecycle()
+    val assistantFeedback by assistantVm.feedbackMessage.collectAsStateWithLifecycle()
+
+    val isAppLocked by AppSecurityManager.isAppLocked.collectAsStateWithLifecycle()
+    val ownerProfile by AppSecurityManager.ownerProfile.collectAsStateWithLifecycle()
+    val securityConfig by AppSecurityManager.securityConfig.collectAsStateWithLifecycle()
+    val lockoutUntilMs by AppSecurityManager.lockoutUntilMs.collectAsStateWithLifecycle()
+    val failedAttempts by AppSecurityManager.failedAttempts.collectAsStateWithLifecycle()
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    LaunchedEffect(securityConfig.flagSecureAntiSnoop) {
+        (context as? MainActivity)?.updateFlagSecure(securityConfig.flagSecureAntiSnoop)
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var showFullScreenChat by rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var moreSubTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Logs, 1 = Settings, 2 = Vault
+    var showFullScreenChat by rememberSaveable { mutableStateOf(false) }
+    var eveningSummaryText by remember { mutableStateOf("") }
+
+    // Keep combined evening summary in sync whenever key stats change
+    LaunchedEffect(summary, guardedMessages.size, dailyTasks.size, dailyTasks.count { it.isCompleted }) {
+        eveningSummaryText = assistantVm.buildCombinedEveningSummary(summary)
+    }
+
+    LaunchedEffect(orchState) {
+        com.example.core.service.FloatingCockpitController.currentPair.value = orchState.currentPair
+        com.example.core.service.FloatingCockpitController.isDemoVerified.value = orchState.isDemoVerified
+        com.example.core.service.FloatingCockpitController.agentRunStatus.value = orchState.runState.labelBn
+    }
+
+    val globalKillSwitch: () -> Unit = {
+        vm.emergencyKillSwitch()
+        assistantVm.killPhoneAssistant()
+    }
+
+    LaunchedEffect(Unit) {
+        com.example.core.service.FloatingCockpitController.onQuickKillSwitch = globalKillSwitch
+        com.example.core.service.FloatingCockpitController.onQuickCyclePair = { vm.cycleNextPair() }
+    }
 
     BackHandler(enabled = showFullScreenChat || selectedTab != 0) {
         if (showFullScreenChat) showFullScreenChat = false
@@ -129,6 +212,13 @@ fun HelpMeBroApp(vm: MainViewModel = viewModel()) {
         }
     }
 
+    LaunchedEffect(assistantFeedback) {
+        assistantFeedback?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            assistantVm.consumeFeedback()
+        }
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 840.dp
 
@@ -142,7 +232,7 @@ fun HelpMeBroApp(vm: MainViewModel = viewModel()) {
                     voiceUiState = voiceUiState,
                     isAccessibilityConnected = isAccessibilityConnected,
                     onStartAgent = vm::startAgent,
-                    onKillSwitch = vm::emergencyKillSwitch,
+                    onKillSwitch = globalKillSwitch,
                     onResumeFromBreak = vm::resumeFromBreak,
                     onOpenQuotexDemo = vm::openQuotexDemo,
                     onOpenApexPulse = vm::openApexPulse,
@@ -170,40 +260,148 @@ fun HelpMeBroApp(vm: MainViewModel = viewModel()) {
                     onShowMessage = vm::showMessage,
                     modifier = contentModifier
                 )
-                1 -> LogsReportScreen(
-                    logs = logs,
-                    summary = summary,
-                    payoutPercent = settings.payoutPercent,
-                    reportAiState = reportAiState,
-                    onGenerateAiSummary = vm::generateAiDailyReport,
-                    onBuildCsv = vm::buildCsvExport,
-                    onBuildJson = vm::buildJsonExport,
-                    onClearLogs = vm::clearLogs,
-                    onShowMessage = vm::showMessage,
+                1 -> MessageGuardScreen(
+                    config = assistantConfig,
+                    listenerConnected = listenerConnected,
+                    listenerEnabledInSystem = assistantVm.isListenerEnabledInSystem(),
+                    guardedMessages = guardedMessages,
+                    trustedContacts = trustedContacts,
+                    testResults = testResults,
+                    customTestResult = customTestResult,
+                    onGlobalKillSwitch = globalKillSwitch,
+                    onResumeAssistant = assistantVm::resumePhoneAssistant,
+                    onSetReadOnlyMode = assistantVm::setReadOnlyMode,
+                    onToggleAppEnabled = assistantVm::toggleAppEnabled,
+                    onToggleGreenAutoReplyApp = assistantVm::toggleGreenAutoReplyApp,
+                    onUpdateSleepSettings = assistantVm::updateSleepSettings,
+                    onAddTrustedContact = { assistantVm.addTrustedContact(it) },
+                    onRemoveTrustedContact = assistantVm::removeTrustedContact,
+                    onApproveReply = assistantVm::approveAndSendReply,
+                    onDismissMessage = assistantVm::dismissGuardedMessage,
+                    onClearMessages = assistantVm::clearGuardedMessages,
+                    onSimulateIncoming = assistantVm::simulateIncomingMessage,
+                    onRunTestNotebook = assistantVm::runTestNotebook,
+                    onRunCustomTest = assistantVm::runCustomTest,
                     modifier = contentModifier
                 )
-                else -> SettingsSafetyScreen(
-                    settings = settings,
-                    voiceUiState = voiceUiState,
-                    dailyReminderEnabled = dailyReminderEnabled,
-                    subAgents = orchState.registeredSubAgents,
-                    isAccessibilityConnected = isAccessibilityConnected,
-                    isAccessibilityEnabledInSystem = vm.isAccessibilityEnabledInSystem(),
-                    onSaveSettings = vm::saveSettings,
-                    onStartBreakNow = vm::startScheduledBreak,
-                    onSetVoiceLanguage = vm::setVoiceLanguageTag,
-                    onSetSpeakReplies = vm::setSpeakRepliesEnabled,
-                    onSetDailyReminder = vm::setDailyReportReminder,
-                    onOpenOnboarding = vm::openOnboarding,
-                    onRequestNotificationPermission = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            vm.showMessage("এই অ্যান্ড্রয়েড ভার্সনে আলাদা নোটিফিকেশন অনুমতি লাগে না।")
-                        }
+                2 -> WriterDayScreen(
+                    config = assistantConfig,
+                    pickedImageUri = pickedImageUri,
+                    postDraftState = postDraftState,
+                    selectedDraft = selectedDraft,
+                    dailyTasks = dailyTasks,
+                    eveningSummaryBn = eveningSummaryText,
+                    onPickImage = assistantVm::setPickedImageUri,
+                    onGenerateDrafts = { topic, platform -> assistantVm.generatePostDrafts(topic, platform) },
+                    onSelectDraft = assistantVm::selectPostDraft,
+                    onConfirmAndShare = { phrase, title, caption, hashtags, platform ->
+                        assistantVm.confirmAndLaunchPostShare(phrase, title, caption, hashtags, platform)
+                    },
+                    onCancelAndClearDraft = assistantVm::cancelAndClearPostDraft,
+                    onUpdateStylePreferences = assistantVm::updateStylePreferences,
+                    onAddTask = assistantVm::addDailyTask,
+                    onToggleTask = assistantVm::toggleDailyTask,
+                    onDeleteTask = assistantVm::deleteDailyTask,
+                    onRefreshSummary = {
+                        eveningSummaryText = assistantVm.buildCombinedEveningSummary(summary)
                     },
                     modifier = contentModifier
                 )
+                else -> Column(modifier = contentModifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                                onClick = { moreSubTab = 0 },
+                                selected = moreSubTab == 0,
+                                modifier = Modifier.testTag("more_subtab_logs")
+                            ) {
+                                Text(stringResource(R.string.tab_logs))
+                            }
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                                onClick = { moreSubTab = 1 },
+                                selected = moreSubTab == 1,
+                                modifier = Modifier.testTag("more_subtab_settings")
+                            ) {
+                                Text(stringResource(R.string.tab_settings))
+                            }
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                                onClick = { moreSubTab = 2 },
+                                selected = moreSubTab == 2,
+                                modifier = Modifier.testTag("more_subtab_vault")
+                            ) {
+                                Text(stringResource(R.string.tab_vault))
+                            }
+                        }
+                    }
+
+                    if (moreSubTab == 0) {
+                        LogsReportScreen(
+                            logs = logs,
+                            summary = summary,
+                            payoutPercent = settings.payoutPercent,
+                            reportAiState = reportAiState,
+                            onGenerateAiSummary = vm::generateAiDailyReport,
+                            onBuildCsv = vm::buildCsvExport,
+                            onBuildJson = vm::buildJsonExport,
+                            onClearLogs = vm::clearLogs,
+                            onShowMessage = vm::showMessage,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (moreSubTab == 1) {
+                        SettingsSafetyScreen(
+                            settings = settings,
+                            voiceUiState = voiceUiState,
+                            dailyReminderEnabled = dailyReminderEnabled,
+                            subAgents = orchState.registeredSubAgents,
+                            isAccessibilityConnected = isAccessibilityConnected,
+                            isAccessibilityEnabledInSystem = vm.isAccessibilityEnabledInSystem(),
+                            isNotificationListenerReady = listenerConnected || assistantVm.isListenerEnabledInSystem(),
+                            onSaveSettings = vm::saveSettings,
+                            onStartBreakNow = vm::startScheduledBreak,
+                            onSetVoiceLanguage = vm::setVoiceLanguageTag,
+                            onSetSpeakReplies = vm::setSpeakRepliesEnabled,
+                            onSetDailyReminder = vm::setDailyReportReminder,
+                            onOpenOnboarding = vm::openOnboarding,
+                            onRequestNotificationPermission = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    vm.showMessage("এই অ্যান্ড্রয়েড ভার্সনে আলাদা নোটিফিকেশন অনুমতি লাগে না।")
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        SecurityVaultScreen(
+                            ownerProfile = ownerProfile,
+                            securityConfig = securityConfig,
+                            isPinSet = AppSecurityManager.isPinSet(context),
+                            onSetPin = { AppSecurityManager.setMasterPin(context, it) },
+                            onRemovePin = { AppSecurityManager.removeMasterPin(context) },
+                            onToggleFlagSecure = { AppSecurityManager.toggleFlagSecure(context, it) },
+                            onToggleBiometric = { AppSecurityManager.toggleBiometric(context, it) },
+                            onToggleAutoLock = { AppSecurityManager.toggleAutoLockOnExit(context, it) },
+                            onLinkOwner = { email, name, phone, prov, photo ->
+                                AppSecurityManager.linkOwnerAccount(context, email, name, phone, prov, photo)
+                            },
+                            onUnlinkOwner = { AppSecurityManager.unlinkOwnerAccount(context) },
+                            onUpdateOwnerPhoto = { AppSecurityManager.setOwnerPhotoUri(context, it) },
+                            onUpdateCustomCockpitPhoto = { AppSecurityManager.setCustomCockpitThemePhotoUri(context, it) },
+                            onResetCustomCockpitPhoto = { AppSecurityManager.resetCustomCockpitThemePhoto(context) },
+                            onInstantLock = { AppSecurityManager.lockApp() },
+                            onShowMessage = vm::showMessage,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
@@ -306,6 +504,18 @@ fun HelpMeBroApp(vm: MainViewModel = viewModel()) {
             onStopVoice = vm::stopVoiceListening,
             onStopSpeaking = vm::stopVoiceSpeaking,
             onShowMessage = vm::showMessage
+        )
+    }
+
+    if (isAppLocked) {
+        AppLockScreen(
+            ownerProfile = ownerProfile,
+            securityConfig = securityConfig,
+            lockoutUntilMs = lockoutUntilMs,
+            failedAttempts = failedAttempts,
+            onPinSuccess = {
+                // PIN verified, AppSecurityManager handled unlock
+            }
         )
     }
 }

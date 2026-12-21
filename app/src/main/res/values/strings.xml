@@ -2,10 +2,16 @@
     <string name="app_name">Help Me Bro</string>
     <string name="accessibility_service_label">Help Me Bro কন্ট্রোল সার্ভিস</string>
     <string name="accessibility_service_description">শুধুমাত্র ডেমো অ্যাকাউন্টে ApexPulse ও Quotex স্ক্রিন পড়া, ডেমো মোড যাচাই ও নিরাপদ নেভিগেশনের জন্য ব্যবহৃত হয়। কোনো পাসওয়ার্ড বা রিয়েল ট্রেড ডেটা পড়ে না বা ব্যবহার করে না।</string>
+    <string name="notification_listener_label">Help Me Bro মেসেজ গার্ড</string>
 
     <string name="tab_dashboard">ড্যাশবোর্ড</string>
+    <string name="tab_trade">ট্রেড</string>
+    <string name="tab_guard">গার্ড</string>
+    <string name="tab_writer">রাইটার</string>
+    <string name="tab_more">লগ/সেটিংস</string>
     <string name="tab_logs">লগ ও রিপোর্ট</string>
     <string name="tab_settings">সেটিংস ও সেফটি</string>
+    <string name="tab_vault">সিকিউরিটি ভল্ট</string>
 
     <string name="channel_agent_name">Help Me Bro এজেন্ট মনিটর</string>
     <string name="channel_agent_desc">চলমান ডেমো এজেন্ট স্ট্যাটাস ও কিল-সুইচ নোটিফিকেশন</string>

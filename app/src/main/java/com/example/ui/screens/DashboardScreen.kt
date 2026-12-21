@@ -96,6 +96,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.agent.AgentRunState
@@ -189,6 +190,28 @@ fun DashboardScreen(
                 orchState = orchState,
                 settings = settings,
                 isAccessibilityConnected = isAccessibilityConnected
+            )
+        }
+
+        // 1b. Pro Cockpit Mini HUD Card
+        item {
+            val isFloatingRunning by com.example.core.service.FloatingCockpitController.isFloatingServiceRunning.collectAsStateWithLifecycle()
+            com.example.ui.components.CockpitMiniHudCard(
+                currentPair = orchState.currentPair,
+                isDemoVerified = orchState.isDemoVerified,
+                runStatus = orchState.runState.labelBn,
+                isFloatingOverlayRunning = isFloatingRunning,
+                onToggleOverlay = {
+                    if (isFloatingRunning) {
+                        com.example.core.service.FloatingCockpitController.stopOverlay(context)
+                        onShowMessage("ফ্লোটিং মিনি HUD বন্ধ করা হয়েছে।")
+                    } else {
+                        com.example.core.service.FloatingCockpitController.startOverlay(context)
+                        onShowMessage("স্ক্রিন ওভারলে চালু করা হয়েছে (অন্য অ্যাপের ওপর ভাসবে)।")
+                    }
+                },
+                onCyclePair = { onCycleNextPair(false) },
+                onKillSwitch = onKillSwitch
             )
         }
 
@@ -1099,14 +1122,26 @@ private fun AgentHeroCard(
         color = MaterialTheme.colorScheme.surface
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            Image(
-                painter = painterResource(id = R.drawable.hero_cockpit_bg),
-                contentDescription = null,
-                modifier = Modifier
-                    .matchParentSize()
-                    .alpha(0.65f),
-                contentScale = ContentScale.Crop
-            )
+            val customBackdrop = com.example.core.safety.AppSecurityManager.securityConfig.value.customCockpitThemePhotoUri
+            if (customBackdrop.isNotBlank()) {
+                AsyncImage(
+                    model = customBackdrop,
+                    contentDescription = "কাস্টম ককপিট থিম ফটো",
+                    modifier = Modifier
+                        .matchParentSize()
+                        .alpha(0.65f),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.hero_cockpit_bg),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .alpha(0.65f),
+                    contentScale = ContentScale.Crop
+                )
+            }
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -1131,12 +1166,22 @@ private fun AgentHeroCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .alpha(if (orchState.runState == AgentRunState.RUNNING) pulseAlpha else 1f)
-                                .clip(CircleShape)
-                                .background(stateColor)
+                        val ownerPhoto = com.example.core.safety.AppSecurityManager.ownerProfile.value.photoUri
+                        if (ownerPhoto.isNotBlank()) {
+                            AsyncImage(
+                                model = ownerPhoto,
+                                contentDescription = "মালিক",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        com.example.ui.components.PulsingCockpitBeacon(
+                            color = stateColor,
+                            active = orchState.runState == AgentRunState.RUNNING,
+                            sizeDp = 10
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(

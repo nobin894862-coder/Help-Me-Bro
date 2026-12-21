@@ -57,7 +57,7 @@ class AgentOrchestrator(
     private var autoScanJob: Job? = null
 
     private val _state = MutableStateFlow(
-        OrchestratorState(registeredSubAgents = subAgents.map { it.info })
+        OrchestratorState(registeredSubAgents = subAgents.map { it.info } + phoneAssistantSubAgents)
     )
     val state: StateFlow<OrchestratorState> = _state.asStateFlow()
 
