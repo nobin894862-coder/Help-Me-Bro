@@ -1,0 +1,6 @@
+{
+  "name": "Help Me Bro",
+  "description": "ডেমো-অনলি AI অপারেটর এজেন্ট অ্যাপ — ApexPulse ও Quotex পরিচালনা, নিরাপত্তা নিয়ন্ত্রণ, লগ/রিপোর্ট ও ছবি-সহ বাংলা/ব্যাংলিশ চ্যাট।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

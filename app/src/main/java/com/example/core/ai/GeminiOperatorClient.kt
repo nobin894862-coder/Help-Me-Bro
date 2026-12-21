@@ -1,0 +1,248 @@
+package com.example.core.ai
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Log
+import com.example.core.safety.SecretRedactor
+import com.example.core.stats.PerformanceSummary
+import com.example.data.local.ChatMessageEntity
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.util.Locale
+
+private const val TAG = "GeminiOperatorClient"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
+
+class GeminiOperatorClient {
+
+    private val systemPrompt = content {
+        text(
+            """
+            তুমি 'Help Me Bro' — একজন প্রিমিয়াম, দায়িত্বশীল অ্যান্ড্রয়েড অপারেটর এজেন্ট।
+            তুমি ApexPulse (Quotex চার্ট স্ক্যানার) এবং Quotex ডেমো অ্যাকাউন্ট পরিচালনা ও পর্যবেক্ষণ করতে ব্যবহারকারীকে সাহায্য করো।
+
+            কঠোর নিয়মাবলি:
+            ১. সবসময় সহজ, পরিষ্কার বাংলায় উত্তর দাও। ব্যবহারকারী বাংলা বা ব্যাংলিশে লিখলেও তুমি বুঝতে পারবে।
+            ২. শুধু ডেমো অ্যাকাউন্ট নিয়েই কাজ করবে। কখনো রিয়েল অ্যাকাউন্টে ট্রেড নেওয়ার পরামর্শ বা নির্দেশনা দেবে না।
+            ৩. পাসওয়ার্ড, API কি বা টোকেন কখনো দেখাতে বা চাইতে পারবে না।
+            ৪. প্রতিটা সিদ্ধান্তের সাথে স্পষ্ট করে জানাবে কোনটা 'নিশ্চিত' আর কোনটা 'অনুমান'।
+            ৫. কোনো স্ক্রিন বা ছবি অস্পষ্ট হলে অনুমান না করে একটা ছোট প্রশ্ন করে থামবে।
+            ৬. যদি ব্যবহারকারী 'Help Me Bro' বলে ডাকে, তাকে 'স্যার', 'বস' বা 'ভাইয়া' বলে সম্বোধন করে শুরু করো: "বলুন, কী আমাকে খুঁজছিলেন?"
+            ৭. ৩০০ ট্রেডের কম হলে অ্যাকুরেসির ওপর অতিরিক্ত নির্ভর না করার সতর্কতা মনে করিয়ে দাও।
+            """.trimIndent()
+        )
+    }
+
+    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            systemInstruction = systemPrompt,
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            }
+        )
+
+    private val primaryModel by lazy {
+        createModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackModel by lazy {
+        createModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is ServerException) {
+            val msg = e.message.orEmpty().lowercase()
+            if ("app check" in msg || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { it in msg }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+    }
+
+    suspend fun streamChatReply(
+        historyMessages: List<ChatMessageEntity>,
+        userText: String,
+        attachedBitmap: Bitmap?,
+        salutation: String,
+        statusContextBn: String,
+        onPartialUpdate: (String) -> Unit
+    ): String {
+        val trimmedHistory: List<Content> = historyMessages
+            .takeLast(14)
+            .map { msg ->
+                val role = if (msg.role == "model") "model" else "user"
+                content(role) {
+                    text(SecretRedactor.redact(msg.text))
+                }
+            }
+
+        val wakeNote = if (HelpMeBroWakeWordDetector.matches(userText)) {
+            "ব্যবহারকারী ওয়েক-ওয়ার্ডে ডেকেছেন — প্রথমে '${HelpMeBroWakeWordDetector.buildGreeting(salutation)}' লিখে তারপর উত্তর দাও।"
+        } else ""
+
+        val promptContent = content {
+            if (attachedBitmap != null) {
+                image(attachedBitmap)
+            }
+            text(
+                buildString {
+                    appendLine("[বর্তমান এজেন্ট অবস্থা: $statusContextBn]")
+                    if (wakeNote.isNotBlank()) appendLine(wakeNote)
+                    if (attachedBitmap != null) {
+                        appendLine("ব্যবহারকারী একটি ছবি/স্ক্রিনশট পাঠিয়েছেন। কী দেখা যাচ্ছে, এটি ডেমো নাকি রিয়েল নাকি অস্পষ্ট, এবং নিশ্চিত/অনুমান আলাদা করে সহজ বাংলায় ব্যাখ্যা করো।")
+                    }
+                    append(SecretRedactor.redact(userText.ifBlank { "এই স্ক্রিনশটটি দেখে সহজ বাংলায় ব্যাখ্যা করো।" }))
+                }
+            )
+        }
+
+        return runWithFallback { model ->
+            val buffer = StringBuilder()
+            val stream = if (attachedBitmap != null) {
+                // Include recent text context inline when sending image + prompt
+                val historyContext = trimmedHistory.takeLast(6).joinToString("\n") { c ->
+                    "${c.role}: ${c.parts.joinToString { it.toString() }.take(180)}"
+                }
+                val combined = content {
+                    image(attachedBitmap)
+                    if (historyContext.isNotBlank()) {
+                        text("সাম্প্রতিক কথোপকথন:\n$historyContext\n")
+                    }
+                    text(
+                        buildString {
+                            appendLine("[বর্তমান এজেন্ট অবস্থা: $statusContextBn]")
+                            if (wakeNote.isNotBlank()) appendLine(wakeNote)
+                            append(SecretRedactor.redact(userText.ifBlank { "এই স্ক্রিনশটটি দেখে সহজ বাংলায় বলো কী হচ্ছে এবং ডেমো মোড নিশ্চিত কি না।" }))
+                        }
+                    )
+                }
+                model.generateContentStream(combined)
+            } else {
+                val chat = model.startChat(history = trimmedHistory)
+                chat.sendMessageStream(promptContent)
+            }
+
+            stream.collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                    onPartialUpdate(buffer.toString())
+                }
+            }
+            buffer.toString().ifBlank {
+                "দুঃখিত, মডেল থেকে কোনো উত্তর আসেনি। অনুগ্রহ করে আবার চেষ্টা করুন।"
+            }
+        }
+    }
+
+    suspend fun generateDailyReportSummary(summary: PerformanceSummary, payoutPercent: Double): String {
+        val pairLines = if (summary.pairBreakdown.isEmpty()) {
+            "কোনো পেয়ারে এখনো ট্রেড ডেটা নেই।"
+        } else {
+            summary.pairBreakdown.joinToString("\n") {
+                "- ${it.pair}: সিগন্যাল ${it.signals}, ট্রেড ${it.trades} (জয় ${it.wins} / হার ${it.losses}, হার ${"%.1f".format(Locale.US, it.winRatePercent)}%)"
+            }
+        }
+
+        val prompt = """
+            নিচের ডেমো রিপোর্টটির ওপর ভিত্তি করে সহজ বাংলায় একটি সংক্ষিপ্ত দৈনিক সারাংশ দাও (সর্বোচ্চ ৫–৬ লাইন):
+            - মোট সিগন্যাল: ${summary.totalSignals}
+            - মোট ট্রেড: ${summary.totalTrades} (জয়: ${summary.wins}, হার: ${summary.losses})
+            - বাদ দেওয়া সিগন্যাল: ${summary.skippedSignals}, নিরাপত্তা বিরতি/হল্ট: ${summary.haltedEvents}
+            - ApexPulse অ্যাকুরেসি: ${"%.1f".format(Locale.US, summary.accuracyPercent)}%
+            - ব্রেক-ইভেন (পেআউট ${"%.0f".format(Locale.US, payoutPercent)}%): ${"%.1f".format(Locale.US, summary.breakEvenPercent)}%
+            - ৯৫% কনফিডেন্স ইন্টারভাল: ${"%.1f".format(Locale.US, summary.ciLowPercent)}% – ${"%.1f".format(Locale.US, summary.ciHighPercent)}%
+            - ৩০০ ট্রেড পূর্ণ হয়েছে কি না: ${if (summary.isSampleReliable) "হ্যাঁ" else "না (আরও ${summary.tradesRemainingForReliability}টি ট্রেড বাকি)"}
+            পেয়ার অনুযায়ী:
+            $pairLines
+
+            শেষে অবশ্যই স্পষ্ট করে লেখো কোনটি 'নিশ্চিত' তথ্য আর কোনটি 'অনুমান' / সতর্কতা।
+        """.trimIndent()
+
+        return runWithFallback { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) buffer.append(delta)
+            }
+            buffer.toString()
+        }
+    }
+
+    suspend fun loadSafeBitmapFromUri(context: Context, uri: Uri, maxDimPx: Int = 1024): Bitmap? =
+        withContext(Dispatchers.IO) {
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+                var sampleSize = 1
+                while (bounds.outWidth / sampleSize > maxDimPx || bounds.outHeight / sampleSize > maxDimPx) {
+                    sampleSize *= 2
+                }
+                val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, opts)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to decode picked screenshot bitmap", e)
+                null
+            }
+        }
+}
