@@ -73,6 +73,10 @@ import com.example.ui.screens.MessageGuardScreen
 import com.example.ui.screens.SecurityVaultScreen
 import com.example.ui.screens.SettingsSafetyScreen
 import com.example.ui.screens.WriterDayScreen
+import com.example.ui.screens.CallScreeningScreen
+import com.example.ui.screens.ExpenseTrackerScreen
+import com.example.ui.screens.VoiceMemoScreen
+import com.example.ui.screens.SocialEngagementScreen
 import com.example.ui.theme.HelpMeBroTheme
 
 private data class AppTab(
@@ -168,6 +172,7 @@ fun HelpMeBroApp(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var moreSubTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Logs, 1 = Settings, 2 = Vault
     var showFullScreenChat by rememberSaveable { mutableStateOf(false) }
+    var currentSubScreen by rememberSaveable { mutableStateOf("MAIN") }
     var eveningSummaryText by remember { mutableStateOf("") }
 
     // Keep combined evening summary in sync whenever key stats change
@@ -191,8 +196,9 @@ fun HelpMeBroApp(
         com.example.core.service.FloatingCockpitController.onQuickCyclePair = { vm.cycleNextPair() }
     }
 
-    BackHandler(enabled = showFullScreenChat || selectedTab != 0) {
+    BackHandler(enabled = showFullScreenChat || currentSubScreen != "MAIN" || selectedTab != 0) {
         if (showFullScreenChat) showFullScreenChat = false
+        else if (currentSubScreen != "MAIN") currentSubScreen = "MAIN"
         else selectedTab = 0
     }
 
@@ -220,6 +226,23 @@ fun HelpMeBroApp(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        if (currentSubScreen == "CALL_SCREENING") {
+            CallScreeningScreen { currentSubScreen = "MAIN" }
+            return@BoxWithConstraints
+        }
+        if (currentSubScreen == "EXPENSE") {
+            ExpenseTrackerScreen { currentSubScreen = "MAIN" }
+            return@BoxWithConstraints
+        }
+        if (currentSubScreen == "VOICE_MEMO") {
+            VoiceMemoScreen { currentSubScreen = "MAIN" }
+            return@BoxWithConstraints
+        }
+        if (currentSubScreen == "SOCIAL") {
+            SocialEngagementScreen { currentSubScreen = "MAIN" }
+            return@BoxWithConstraints
+        }
+
         val useRail = maxWidth >= 840.dp
 
         val screenContent: @Composable (Modifier) -> Unit = { contentModifier ->
@@ -377,6 +400,10 @@ fun HelpMeBroApp(
                                     vm.showMessage("এই অ্যান্ড্রয়েড ভার্সনে আলাদা নোটিফিকেশন অনুমতি লাগে না।")
                                 }
                             },
+                            onOpenCallScreening = { currentSubScreen = "CALL_SCREENING" },
+                            onOpenExpenseTracker = { currentSubScreen = "EXPENSE" },
+                            onOpenVoiceMemo = { currentSubScreen = "VOICE_MEMO" },
+                            onOpenSocialEngagement = { currentSubScreen = "SOCIAL" },
                             modifier = Modifier.weight(1f)
                         )
                     } else {
