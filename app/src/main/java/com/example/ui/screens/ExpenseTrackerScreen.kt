@@ -1,88 +1,92 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-
-data class ExpenseItem(
-    val id: String,
-    val title: String,
-    val amount: Double,
-    val category: String, // "বিকাশ", "নগদ", "ব্যাংক", "অন্যান্য"
-    val timestamp: Long = System.currentTimeMillis(),
-    val isParsedFromSms: Boolean = true
-)
-
-object ExpenseStateHolder {
-    private val _expenses = MutableStateFlow(
-        listOf(
-            ExpenseItem("e1", "ডিম ও বাজার খরচ (বিকাশ)", 450.0, "বিকাশ"),
-            ExpenseItem("e2", "ইন্টারনেট বিল (নগদ)", 850.0, "নগদ"),
-            ExpenseItem("e3", "ডিমো ট্রেড ডিপোজিট (ব্যাংক)", 2500.0, "ব্যাংক")
-        )
-    )
-    val expenses: StateFlow<List<ExpenseItem>> = _expenses
-
-    fun addExpense(item: ExpenseItem) {
-        _expenses.value = listOf(item) + _expenses.value
-    }
-}
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.ai.AgentLanguage
+import com.example.core.safety.HumanConsentGate
+import com.example.data.local.ExpenseEntity
+import com.example.ui.ToolsViewModel
+import com.example.ui.theme.LocalAppStrings
+import java.util.Locale
 
 @Composable
 fun ExpenseTrackerScreen(
+    toolsVm: ToolsViewModel,
     onNavigateBack: () -> Unit = {}
 ) {
-    val expenses by ExpenseStateHolder.expenses.collectAsState()
-    val totalExpense = expenses.sumOf { it.amount }
+    val expenses by toolsVm.expenses.collectAsStateWithLifecycle()
+    val strings = LocalAppStrings.current
+    val isEn = strings.language == AgentLanguage.ENGLISH
+    val totalExpense = remember(expenses) { expenses.sumOf { it.amount } }
+    val budgetLimit = 10_000.0
+    var showAddDialog by remember { mutableStateOf(false) }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("expense_tracker_screen"),
-        color = MaterialTheme.colorScheme.background
-    ) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAddDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("add_expense_fab")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = if (isEn) "Add Expense" else "খরচ যোগ করুন")
+            }
+        },
+        modifier = Modifier.testTag("expense_tracker_screen")
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp)
+                .padding(padding)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onNavigateBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "পেছনে", tint = MaterialTheme.colorScheme.primary)
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.testTag("expense_back_btn")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings.backLabel,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(Modifier.width(4.dp))
                     Column {
                         Text(
-                            text = "ফিন্যান্স ও এক্সপেন্স ট্র্যাকার",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            text = if (isEn) "Expense Tracker" else "ফিন্যান্স ও এক্সপেন্স ট্র্যাকার",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "বিকাশ, নগদ ও SMS ট্রানজ্যাকশন অটো-পার্সার",
+                            text = if (isEn) "Private local ledger (no SMS permission)" else "নিরাপদ লোকাল হিসাব (SMS অনুমতি ছাড়া)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -90,98 +94,170 @@ fun ExpenseTrackerScreen(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
                 ) {
-                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("SECURE", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
+                    Text(
+                        text = if (isEn) "LOCAL" else "নিরাপদ",
+                        color = MaterialTheme.colorScheme.secondary,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
-            // Summary Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
-                Column(
-                    modifier = Modifier.padding(20.dp)
-                ) {
+                Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = "চলতি মাসের মোট খরচ",
+                        text = if (isEn) "Recorded Total Expenses" else "সংরক্ষিত মোট খরচ",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "৳ ${"%.2f".format(totalExpense)}",
-                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary
+                        text = "৳ ${"%.2f".format(Locale.US, totalExpense)}",
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (totalExpense > budgetLimit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(Modifier.height(12.dp))
+                    val ratio = (totalExpense / budgetLimit).toFloat().coerceIn(0f, 1f)
                     LinearProgressIndicator(
-                        progress = { 0.35f },
+                        progress = { ratio },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp)),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surface
+                        color = if (totalExpense > budgetLimit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "বাজেট সীমা: ৳ ১০,০০০.০০ (এজেন্ট দ্বারা সুরক্ষিত)",
+                        text = if (isEn) {
+                            "Reference limit: ৳ 10,000.00 (${(ratio * 100).toInt()}% used)"
+                        } else {
+                            "রেফারেন্স বাজেট সীমা: ৳ ১০,০০০.০০ (${(ratio * 100).toInt()}% ব্যবহৃত)"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // Transaction List
             Text(
-                text = "অটো-পার্স করা ট্রানজ্যাকশন (${expenses.size})",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                text = if (isEn) "Saved Entries (${expenses.size})" else "সংরক্ষিত খরচের তালিকা (${expenses.size})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(expenses) { item ->
-                    ExpenseCard(item = item)
+            if (expenses.isEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = if (isEn) "No expenses recorded yet" else "এখনো কোনো খরচ যোগ করা হয়নি",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isEn) "Tap + to save your first entry safely on-device." else "আপনার প্রতিদিনের খরচ নিরাপদে সংরক্ষণ করতে + বাটনে চাপুন।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 80.dp)
+                ) {
+                    items(expenses, key = { it.id }) { item ->
+                        ExpenseCard(
+                            item = item,
+                            isEn = isEn,
+                            onDelete = {
+                                HumanConsentGate.requestConsent(
+                                    actionId = "delete_expense_${item.id}",
+                                    titleBn = "খরচের রেকর্ড মুছবেন?",
+                                    titleEn = "Delete Expense?",
+                                    messageBn = "'${item.title}' (৳${"%.2f".format(Locale.US, item.amount)}) মুছে ফেলা হবে।",
+                                    messageEn = "Delete '${item.title}' (৳${"%.2f".format(Locale.US, item.amount)})?",
+                                    isDestructive = true
+                                ) {
+                                    toolsVm.deleteExpense(item.id)
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
     }
+
+    if (showAddDialog) {
+        AddExpenseDialog(
+            isEn = isEn,
+            onDismiss = { showAddDialog = false },
+            onSave = { title, amount, category, note ->
+                toolsVm.addExpense(title, amount, category, note)
+                showAddDialog = false
+            }
+        )
+    }
 }
 
 @Composable
-fun ExpenseCard(item: ExpenseItem) {
+private fun ExpenseCard(
+    item: ExpenseEntity,
+    isEn: Boolean,
+    onDelete: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -193,26 +269,114 @@ fun ExpenseCard(item: ExpenseItem) {
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(Modifier.width(12.dp))
                 Column {
                     Text(
                         text = item.title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "ক্যাটেগরি: ${item.category} • অটো SMS পার্সড",
+                        text = (if (isEn) "Category: " else "ক্যাটেগরি: ") + item.category,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (item.note.isNotBlank()) {
+                        Text(
+                            text = item.note,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
-
-            Text(
-                text = "- ৳ ${"%.2f".format(item.amount)}",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.error
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "- ৳${"%.2f".format(Locale.US, item.amount)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("delete_expense_${item.id}")
+                ) {
+                    Icon(
+                        Icons.Default.DeleteOutline,
+                        contentDescription = if (isEn) "Delete" else "মুছুন",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun AddExpenseDialog(
+    isEn: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String, Double, String, String) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var amountText by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    val categories = if (isEn) listOf("Food", "Bills", "Transport", "Other") else listOf("বাজার", "বিল", "যাতায়াত", "অন্যান্য")
+    var selectedCat by remember { mutableStateOf(categories.first()) }
+    val parsedAmount = amountText.toDoubleOrNull() ?: 0.0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isEn) "Add Expense" else "নতুন খরচ যোগ করুন", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(if (isEn) "Title" else "খরচের বিবরণ") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("expense_title_input")
+                )
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text(if (isEn) "Amount (৳)" else "পরিমাণ (৳)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth().testTag("expense_amount_input")
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text(if (isEn) "Optional note" else "নোট (ঐচ্ছিক)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    categories.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCat == cat,
+                            onClick = { selectedCat = cat },
+                            label = { Text(cat, maxLines = 1) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(title, parsedAmount, selectedCat, note) },
+                enabled = title.isNotBlank() && parsedAmount > 0.0,
+                modifier = Modifier.height(48.dp).testTag("save_expense_btn")
+            ) {
+                Text(if (isEn) "Save" else "সংরক্ষণ")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
+                Text(if (isEn) "Cancel" else "বাতিল")
+            }
+        }
+    )
 }

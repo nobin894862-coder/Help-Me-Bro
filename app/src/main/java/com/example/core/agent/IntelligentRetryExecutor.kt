@@ -36,9 +36,65 @@ data class RetryExecutionState(
     val currentAttempt: Int = 0,
     val maxAttempts: Int = 3,
     val actionName: String = "",
+    val lastVerificationMessage: String? = null,
     val lastDiagnosticAlert: DiagnosticPauseAlert? = null,
     val recentDiagnostics: List<DiagnosticPauseAlert> = emptyList()
 )
+
+data class ActionPlanPreview(
+    val planId: String,
+    val titleBn: String,
+    val titleEn: String,
+    val stepsBn: List<String>,
+    val stepsEn: List<String>,
+    val targetAppLabel: String = "",
+    val onApproved: () -> Unit,
+    val onCancelled: () -> Unit = {}
+)
+
+/**
+ * Explicit Action Plan Preview Gate for multi-step autonomous tasks.
+ * Displays the exact sequence of planned steps ("আমি এই ধাপগুলো করব...")
+ * and blocks execution until the user approves or cancels.
+ */
+object ActionPlanPreviewGate {
+    private val _pendingPlan = MutableStateFlow<ActionPlanPreview?>(null)
+    val pendingPlan: StateFlow<ActionPlanPreview?> = _pendingPlan.asStateFlow()
+
+    fun requestPlanApproval(
+        planId: String,
+        titleBn: String,
+        titleEn: String,
+        stepsBn: List<String>,
+        stepsEn: List<String>,
+        targetAppLabel: String = "",
+        onCancelled: () -> Unit = {},
+        onApproved: () -> Unit
+    ) {
+        _pendingPlan.value = ActionPlanPreview(
+            planId = SecretRedactor.redact(planId),
+            titleBn = SecretRedactor.redact(titleBn),
+            titleEn = SecretRedactor.redact(titleEn),
+            stepsBn = stepsBn.map { SecretRedactor.redact(it) },
+            stepsEn = stepsEn.map { SecretRedactor.redact(it) },
+            targetAppLabel = SecretRedactor.redact(targetAppLabel),
+            onApproved = onApproved,
+            onCancelled = onCancelled
+        )
+    }
+
+    fun approvePendingPlan() {
+        val current = _pendingPlan.value ?: return
+        _pendingPlan.value = null
+        current.onApproved()
+    }
+
+    fun cancelPendingPlan() {
+        val current = _pendingPlan.value ?: return
+        _pendingPlan.value = null
+        current.onCancelled()
+    }
+}
 
 sealed interface RetryOutcome<out T> {
     data class Success<T>(val value: T, val attemptsUsed: Int) : RetryOutcome<T>
@@ -164,14 +220,17 @@ object IntelligentRetryExecutor {
     }
 
     /**
-     * Dynamically locates a semantic element without static view IDs and taps it with 3-attempt recovery.
+     * Dynamically locates a semantic element without static view IDs, taps it,
+     * and verifies post-action screen state changes with up to 3-attempt recovery.
      * Automatically scrolls forward if an element is obscured or off-screen between retries.
      */
     suspend fun executeDynamicTapWithRetry(
         context: Context,
         targetQuery: String,
         preferredRole: SemanticRole? = null,
-        retryDelayMs: Long = 350L
+        retryDelayMs: Long = 350L,
+        postActionVerifyDelayMs: Long = 250L,
+        verifyStateChange: Boolean = true
     ): RetryOutcome<SemanticUiElement> {
         val currentPkg = AccessibilityBridge.captureSemanticScreen()?.packageName.orEmpty()
         return executeWithRetry(
@@ -183,20 +242,55 @@ object IntelligentRetryExecutor {
             onFallbackBeforeRetry = { _, _ ->
                 AccessibilityBridge.performDynamicScroll(forward = true)
             }
-        ) { _ ->
-            val model = AccessibilityBridge.captureSemanticScreen()
+        ) { attempt ->
+            val beforeModel = AccessibilityBridge.captureSemanticScreen()
                 ?: throw IllegalStateException("অ্যাক্সেসিবিলিটি স্ক্রিন পাওয়া যায়নি")
-            if (SensitiveAppGuard.isSensitivePackage(model.packageName)) {
+            if (SensitiveAppGuard.isSensitivePackage(beforeModel.packageName)) {
                 throw SecurityException("সংবেদনশীল অ্যাপে ট্যাপ ব্লক করা হয়েছে")
             }
-            val match = UniversalUiTraversalEngine.findBestMatchingElement(model, targetQuery, preferredRole)
+            val match = UniversalUiTraversalEngine.findBestMatchingElement(beforeModel, targetQuery, preferredRole)
                 ?: throw NoSuchElementException("'$targetQuery' বাটন বা অপশনটি স্ক্রিনে খুঁজে পাওয়া যায়নি")
             val tapped = AccessibilityBridge.performDynamicClick(match)
             if (!tapped) {
                 throw IllegalStateException("'$targetQuery' ক্লিক করতে ব্যর্থ (অন্য লেয়ার দিয়ে ঢাকা থাকতে পারে)")
             }
+
+            if (verifyStateChange) {
+                if (postActionVerifyDelayMs > 0L) delay(postActionVerifyDelayMs)
+                val afterModel = AccessibilityBridge.captureSemanticScreen()
+                val verified = hasPostActionStateChanged(beforeModel, afterModel, match)
+                if (!verified) {
+                    val msg = "'$targetQuery' ট্যাপের পর স্ক্রিনে পরিবর্তন নিশ্চিত হয়নি (চেষ্টা $attempt/$DEFAULT_MAX_ATTEMPTS)"
+                    _state.value = _state.value.copy(lastVerificationMessage = msg)
+                    throw IllegalStateException(msg)
+                }
+                _state.value = _state.value.copy(
+                    lastVerificationMessage = "যাচাইকৃত: '$targetQuery' ট্যাপের পর স্ক্রিন সফলভাবে পরিবর্তিত হয়েছে।"
+                )
+            }
             match
         }
+    }
+
+    /**
+     * Verifies whether a dispatched UI action actually altered the window signature,
+     * foreground package, or target element presence.
+     */
+    internal fun hasPostActionStateChanged(
+        before: SemanticScreenModel,
+        after: SemanticScreenModel?,
+        tappedElement: SemanticUiElement
+    ): Boolean {
+        if (after == null) return true // Window transitioned or closed
+        if (before.packageName != after.packageName) return true
+        if (before.windowSignature != after.windowSignature) return true
+        if (before.elements.size != after.elements.size) return true
+        val stillIdentical = after.elements.any {
+            it.label == tappedElement.label &&
+                it.role == tappedElement.role &&
+                it.bounds == tappedElement.bounds
+        }
+        return !stillIdentical
     }
 
     fun clearActiveDiagnosticAlert() {

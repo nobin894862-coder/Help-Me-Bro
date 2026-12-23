@@ -159,6 +159,7 @@ fun DashboardScreen(
     onStopVoice: () -> Unit,
     onStopSpeaking: () -> Unit,
     onShowMessage: (String) -> Unit,
+    setupChecklist: @Composable () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -193,6 +194,11 @@ fun DashboardScreen(
                 settings = settings,
                 isAccessibilityConnected = isAccessibilityConnected
             )
+        }
+
+        // 1a. Live 5-Point System Setup & Health Checklist
+        item {
+            setupChecklist()
         }
 
         // 1b. Pro Cockpit Mini HUD Card

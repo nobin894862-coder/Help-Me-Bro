@@ -561,4 +561,124 @@ class GeminiOperatorClient(
             )
         }
     }
+
+    data class VoiceMemoSummaryResult(
+        val title: String,
+        val summary: String,
+        val actionItems: String
+    )
+
+    suspend fun summarizeVoiceMemo(
+        transcript: String,
+        language: AgentLanguage
+    ): VoiceMemoSummaryResult {
+        val redacted = SecretRedactor.redact(transcript.trim())
+        val isEn = language == AgentLanguage.ENGLISH
+        val promptText = if (isEn) {
+            """
+            Analyze the following voice memo transcript and return JSON with keys:
+            - "title": short clear title (max 7 words)
+            - "summary": concise 1-2 sentence summary
+            - "actionItems": numbered actionable to-do list (newline separated, or "None" if no action)
+            Transcript: "$redacted"
+            Never include secrets, PINs, OTPs, or passwords.
+            """.trimIndent()
+        } else {
+            """
+            নিচের ভয়েস নোটের ট্রান্সক্রিপ্ট বিশ্লেষণ করে শুধু JSON ফরম্যাটে উত্তর দাও:
+            - "title": সংক্ষিপ্ত শিরোনাম (সর্বোচ্চ ৬ শব্দ)
+            - "summary": ১-২ বাক্যে মূল সারাংশ (সহজ বাংলায়)
+            - "actionItems": করণীয় কাজের তালিকা (১. ... ২. ..., আলাদা লাইনে; না থাকলে "কোনো আলাদা কাজ নেই")
+            ট্রান্সক্রিপ্ট: "$redacted"
+            কখনো পিন, পাসওয়ার্ড বা ওটিপি প্রকাশ করবে না।
+            """.trimIndent()
+        }
+
+        val memoSchema = org.json.JSONObject()
+            .put("type", "OBJECT")
+            .put(
+                "properties",
+                org.json.JSONObject()
+                    .put("title", org.json.JSONObject().put("type", "STRING"))
+                    .put("summary", org.json.JSONObject().put("type", "STRING"))
+                    .put("actionItems", org.json.JSONObject().put("type", "STRING"))
+            )
+            .put("required", org.json.JSONArray().put("title").put("summary").put("actionItems"))
+
+        val userApiKey = savedUserApiKey()
+        val raw = if (!canUseFirebase()) {
+            if (userApiKey != null) {
+                directRestClient.generateStructuredJson(
+                    apiKey = userApiKey,
+                    systemPromptText = systemPromptText,
+                    userPromptText = promptText,
+                    attachedBitmap = null,
+                    jsonSchema = memoSchema
+                )
+            } else {
+                throw AiNotConfiguredException()
+            }
+        } else {
+            try {
+                runWithFallback { model ->
+                    val buffer = StringBuilder()
+                    model.generateContentStream(promptText).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) buffer.append(delta)
+                    }
+                    buffer.toString()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (userApiKey != null && isFirebaseConfigOrAppCheckFailure(e)) {
+                    directRestClient.generateStructuredJson(
+                        apiKey = userApiKey,
+                        systemPromptText = systemPromptText,
+                        userPromptText = promptText,
+                        attachedBitmap = null,
+                        jsonSchema = memoSchema
+                    )
+                } else if (isFirebaseUninitializedError(e)) {
+                    throw AiNotConfiguredException()
+                } else {
+                    throw e
+                }
+            }
+        }
+
+        return parseVoiceMemoSummary(raw, redacted, isEn)
+    }
+
+    private fun parseVoiceMemoSummary(
+        rawText: String,
+        fallbackTranscript: String,
+        isEn: Boolean
+    ): VoiceMemoSummaryResult {
+        val defaultTitle = if (isEn) "Voice Memo" else "ভয়েস নোট"
+        val cleaned = rawText
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val jsonCandidate = if (cleaned.contains("{") && cleaned.contains("}")) {
+            cleaned.substring(cleaned.indexOf('{'), cleaned.lastIndexOf('}') + 1)
+        } else cleaned
+
+        return try {
+            val obj = org.json.JSONObject(jsonCandidate)
+            VoiceMemoSummaryResult(
+                title = SecretRedactor.redact(obj.optString("title", defaultTitle)).ifBlank { defaultTitle },
+                summary = SecretRedactor.redact(obj.optString("summary", fallbackTranscript.take(160)))
+                    .ifBlank { fallbackTranscript.take(160) },
+                actionItems = SecretRedactor.redact(obj.optString("actionItems", ""))
+            )
+        } catch (_: Exception) {
+            VoiceMemoSummaryResult(
+                title = defaultTitle,
+                summary = SecretRedactor.redact(cleaned.ifBlank { fallbackTranscript.take(180) }),
+                actionItems = ""
+            )
+        }
+    }
 }

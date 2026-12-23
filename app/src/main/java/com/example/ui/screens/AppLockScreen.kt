@@ -52,11 +52,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ai.AgentLanguage
 import com.example.core.safety.AppSecurityManager
 import com.example.core.safety.OwnerProfile
 import com.example.core.safety.SecurityConfig
 import com.example.ui.components.PulsingCockpitBeacon
 import com.example.ui.components.StatusPill
+import com.example.ui.components.isDeviceBiometricReady
+import com.example.ui.components.launchPlatformBiometricPrompt
+import com.example.ui.theme.LocalAppStrings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -73,6 +77,8 @@ fun AppLockScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val strings = LocalAppStrings.current
+    val isEn = strings.language == AgentLanguage.ENGLISH
 
     var enteredPin by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -109,9 +115,9 @@ fun AppLockScreen(
                 } else {
                     haptic.performHapticFeedback(HapticFeedbackType.Reject)
                     errorMessage = if (AppSecurityManager.failedAttempts.value >= 5) {
-                        "৫ বার ভুল পিন! ৩০ সেকেন্ড লকআউট।"
+                        if (isEn) "5 failed attempts! Locked for 30 seconds." else "৫ বার ভুল পিন! ৩০ সেকেন্ড লকআউট।"
                     } else {
-                        "ভুল মাস্টার পিন! আবার চেষ্টা করুন।"
+                        if (isEn) "Incorrect Master PIN! Try again." else "ভুল মাস্টার পিন! আবার চেষ্টা করুন।"
                     }
                     scope.launch {
                         enteredPin = ""
@@ -136,10 +142,39 @@ fun AppLockScreen(
 
     fun handleBiometric() {
         if (remainingLockoutSec > 0) return
+        if (!securityConfig.isBiometricEnabled) {
+            errorMessage = if (isEn) {
+                "Biometric unlock is disabled in Security Vault."
+            } else {
+                "সিকিউরিটি ভল্টে বায়োমেট্রিক আনলক বন্ধ রাখা আছে।"
+            }
+            return
+        }
+        if (!isDeviceBiometricReady(context)) {
+            errorMessage = if (isEn) {
+                "No biometric enrolled on this device. Please use your 4-digit PIN."
+            } else {
+                "এই ডিভাইসে কোনো বায়োমেট্রিক সেট করা নেই — অনুগ্রহ করে ৪-অঙ্কের পিন দিন।"
+            }
+            return
+        }
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        // Biometric unlock hook
-        AppSecurityManager.unlockViaBiometric()
-        onPinSuccess()
+        errorMessage = null
+        launchPlatformBiometricPrompt(
+            context = context,
+            title = if (isEn) "Unlock Help Me Bro" else "Help Me Bro আনলক করুন",
+            subtitle = if (isEn) "Verify fingerprint or face to open your vault" else "সিকিউরিটি ভল্ট খুলতে বায়োমেট্রিক যাচাই করুন",
+            cancelLabel = if (isEn) "Use PIN" else "পিন ব্যবহার করুন",
+            onSuccess = {
+                AppSecurityManager.unlockViaBiometric()
+                onPinSuccess()
+            },
+            onFailure = { reason ->
+                errorMessage = reason.ifBlank {
+                    if (isEn) "Biometric verification failed." else "বায়োমেট্রিক যাচাই ব্যর্থ হয়েছে।"
+                }
+            }
+        )
     }
 
     Surface(
@@ -213,14 +248,14 @@ fun AppLockScreen(
                 )
 
                 Text(
-                    text = "সিকিউরিটি গার্ড ও প্রাইভেসি ভল্ট",
+                    text = if (isEn) "Security Guard & Privacy Vault" else "সিকিউরিটি গার্ড ও প্রাইভেসি ভল্ট",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 if (ownerProfile.isLinked) {
                     StatusPill(
-                        text = "মালিক: ${ownerProfile.name.ifBlank { ownerProfile.email }}",
+                        text = (if (isEn) "Owner: " else "মালিক: ") + ownerProfile.name.ifBlank { ownerProfile.email },
                         color = MaterialTheme.colorScheme.secondary,
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         leadingDot = true
@@ -241,7 +276,11 @@ fun AppLockScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
                     ) {
                         Text(
-                            text = "অতিরিক্ত ভুল পিন! অপেক্ষা করুন: $remainingLockoutSec সেকেন্ড",
+                            text = if (isEn) {
+                                "Too many attempts! Wait: ${remainingLockoutSec}s"
+                            } else {
+                                "অতিরিক্ত ভুল পিন! অপেক্ষা করুন: $remainingLockoutSec সেকেন্ড"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             fontWeight = FontWeight.Bold,
@@ -250,7 +289,7 @@ fun AppLockScreen(
                     }
                 } else {
                     Text(
-                        text = "৪-ডিজিট মাস্টার পিন দিন",
+                        text = if (isEn) "Enter 4-digit Master PIN" else "৪-ডিজিট মাস্টার পিন দিন",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )

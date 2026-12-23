@@ -19,14 +19,20 @@ import com.example.core.assistant.TrustedContactEntity
         GuardedMessageEntity::class,
         TrustedContactEntity::class,
         DailyTaskEntity::class,
-        AgentCorrectionRuleEntity::class
+        AgentCorrectionRuleEntity::class,
+        CallScreeningEntity::class,
+        ExpenseEntity::class,
+        VoiceMemoEntity::class,
+        SocialCommentEntity::class,
+        NumberIntelEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class HelpMeBroDatabase : RoomDatabase() {
     abstract fun dao(): HelpMeBroDao
     abstract fun assistantDao(): AssistantDao
+    abstract fun toolsDao(): ToolsDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -90,6 +96,77 @@ abstract class HelpMeBroDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS call_screening_records (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        callerNumber TEXT NOT NULL,
+                        callerName TEXT NOT NULL,
+                        transcript TEXT NOT NULL,
+                        intentLevel TEXT NOT NULL,
+                        summary TEXT NOT NULL,
+                        isResolved INTEGER NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS expense_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        amount REAL NOT NULL,
+                        category TEXT NOT NULL,
+                        note TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS voice_memo_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        transcript TEXT NOT NULL,
+                        aiSummary TEXT NOT NULL,
+                        actionItems TEXT NOT NULL,
+                        isAiGenerated INTEGER NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS social_comment_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        platform TEXT NOT NULL,
+                        commenterName TEXT NOT NULL,
+                        commentText TEXT NOT NULL,
+                        draftedReplyPrimary TEXT NOT NULL,
+                        draftedReplySecondary TEXT NOT NULL,
+                        isApproved INTEGER NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS number_intel_records (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        phoneNumber TEXT NOT NULL,
+                        operatorName TEXT NOT NULL,
+                        region TEXT NOT NULL,
+                        riskLevel TEXT NOT NULL,
+                        summary TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: HelpMeBroDatabase? = null
 
@@ -99,7 +176,7 @@ abstract class HelpMeBroDatabase : RoomDatabase() {
                     context.applicationContext,
                     HelpMeBroDatabase::class.java,
                     "help_me_bro_db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

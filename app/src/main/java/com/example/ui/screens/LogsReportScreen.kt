@@ -54,6 +54,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.OutlinedTextField
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.agent.IntelligentRetryExecutor
 import com.example.core.stats.PerformanceSummary
 import com.example.data.local.AgentLogEntity
 import com.example.ui.ReportAiState
@@ -69,12 +74,25 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class LogFilter(val labelBn: String) {
-    ALL("সব লগ"),
-    TRADES("ডেমো ট্রেড"),
-    HALTS("হল্ট/সতর্কতা"),
-    ASSUMPTIONS("অনুমান")
+private enum class LogFilter(val labelBn: String, val labelEn: String) {
+    ALL("সব লগ", "All"),
+    TRADES("ডেমো ট্রেড", "Trades"),
+    HALTS("হল্ট/সতর্কতা", "Halts"),
+    RETRIES("রিট্রাই", "Retries"),
+    ASSUMPTIONS("অনুমান", "Assumptions")
 }
+
+private data class TimelineEntry(
+    val key: String,
+    val timestamp: Long,
+    val title: String,
+    val detail: String,
+    val module: String,
+    val resultTag: String,
+    val certainty: String,
+    val isSimulated: Boolean,
+    val isRetryDiagnostic: Boolean
+)
 
 @Composable
 fun LogsReportScreen(
@@ -91,6 +109,8 @@ fun LogsReportScreen(
 ) {
     val context = LocalContext.current
     var activeFilter by remember { mutableStateOf(LogFilter.ALL) }
+    var searchQuery by remember { mutableStateOf("") }
+    val retryState by IntelligentRetryExecutor.state.collectAsStateWithLifecycle()
 
     val csvExporter = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -108,12 +128,55 @@ fun LogsReportScreen(
         }
     }
 
-    val filteredLogs = remember(logs, activeFilter) {
-        when (activeFilter) {
-            LogFilter.ALL -> logs
-            LogFilter.TRADES -> logs.filter { it.result == "WIN" || it.result == "LOSS" }
-            LogFilter.HALTS -> logs.filter { it.result == "HALTED" || it.result == "RECOVERY" }
-            LogFilter.ASSUMPTIONS -> logs.filter { it.certainty == "ASSUMPTION" }
+    val mergedTimeline = remember(logs, retryState.recentDiagnostics) {
+        val logEntries = logs.map { log ->
+            TimelineEntry(
+                key = "log_${log.id}",
+                timestamp = log.timestamp,
+                title = buildString {
+                    append(log.action)
+                    if (log.pair.isNotBlank()) append(" • ${log.pair}")
+                    if (log.entryPrice.isNotBlank()) append(" @ ${log.entryPrice}")
+                },
+                detail = log.reason,
+                module = log.module,
+                resultTag = log.result,
+                certainty = log.certainty,
+                isSimulated = log.isSimulated,
+                isRetryDiagnostic = false
+            )
+        }
+        val retryEntries = retryState.recentDiagnostics.mapIndexed { idx, alert ->
+            TimelineEntry(
+                key = "diag_${alert.timestampMs}_$idx",
+                timestamp = alert.timestampMs,
+                title = "${alert.actionName} (${alert.attemptsUsed}x)",
+                detail = "${alert.messageBn} — ${alert.recoveryGuideBn}",
+                module = alert.targetPackage.ifBlank { "Autonomous Retry" },
+                resultTag = "HALTED",
+                certainty = "CERTAIN",
+                isSimulated = false,
+                isRetryDiagnostic = true
+            )
+        }
+        (logEntries + retryEntries).sortedByDescending { it.timestamp }
+    }
+
+    val filteredEntries = remember(mergedTimeline, activeFilter, searchQuery) {
+        val q = searchQuery.trim().lowercase(Locale.ROOT)
+        mergedTimeline.filter { entry ->
+            val matchesFilter = when (activeFilter) {
+                LogFilter.ALL -> true
+                LogFilter.TRADES -> entry.resultTag == "WIN" || entry.resultTag == "LOSS"
+                LogFilter.HALTS -> entry.resultTag == "HALTED" || entry.resultTag == "RECOVERY"
+                LogFilter.RETRIES -> entry.isRetryDiagnostic
+                LogFilter.ASSUMPTIONS -> entry.certainty == "ASSUMPTION"
+            }
+            val matchesQuery = q.isEmpty() ||
+                entry.title.lowercase(Locale.ROOT).contains(q) ||
+                entry.detail.lowercase(Locale.ROOT).contains(q) ||
+                entry.module.lowercase(Locale.ROOT).contains(q)
+            matchesFilter && matchesQuery
         }
     }
 
@@ -363,55 +426,85 @@ fun LogsReportScreen(
             }
         }
 
-        // 2. Decision Log Header + Filter Chips
+        // 2. Transparent Activity Timeline Header + Search + Filter Chips
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = if (isEn) {
+                                "Agent Activity Timeline (${filteredEntries.size})"
+                            } else {
+                                "এজেন্ট অ্যাক্টিভিটি টাইমলাইন (${filteredEntries.size})"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    if (logs.isNotEmpty()) {
+                        IconButton(
+                            onClick = onClearLogs,
+                            modifier = Modifier.testTag("clear_logs_button")
+                        ) {
+                            Icon(
+                                Icons.Default.DeleteOutline,
+                                contentDescription = if (isEn) "Clear Logs" else "লগ মুছুন",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            if (isEn) "Search app, decision, or reason..."
+                            else "অ্যাপ, সিদ্ধান্ত বা কারণ খুঁজুন..."
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = if (isEn) "Clear" else "মুছুন")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("timeline_search_input")
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text(
-                        text = "সিদ্ধান্ত ও অ্যাকশন লগ (${filteredLogs.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-                if (logs.isNotEmpty()) {
-                    IconButton(
-                        onClick = onClearLogs,
-                        modifier = Modifier.testTag("clear_logs_button")
-                    ) {
-                        Icon(
-                            Icons.Default.DeleteOutline,
-                            contentDescription = "লগ মুছুন",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    LogFilter.entries.forEach { filter ->
+                        FilterChip(
+                            selected = activeFilter == filter,
+                            onClick = { activeFilter = filter },
+                            label = { Text(if (isEn) filter.labelEn else filter.labelBn) }
                         )
                     }
                 }
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LogFilter.entries.forEach { filter ->
-                    FilterChip(
-                        selected = activeFilter == filter,
-                        onClick = { activeFilter = filter },
-                        label = { Text(filter.labelBn) }
-                    )
-                }
-            }
         }
 
-        // 3. Log Items or Friendly Empty State
-        if (filteredLogs.isEmpty()) {
+        // 3. Timeline Items or Friendly Empty State
+        if (filteredEntries.isEmpty()) {
             item {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -431,12 +524,16 @@ fun LogsReportScreen(
                             modifier = Modifier.size(32.dp)
                         )
                         Text(
-                            text = "এখনো কোনো লগ নেই",
+                            text = if (isEn) "No matching timeline entries" else "কোনো মিলে যাওয়া লগ পাওয়া যায়নি",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "ড্যাশবোর্ড থেকে এজেন্ট চালু করুন অথবা টেস্ট সিমুলেটর দিয়ে নিরাপদে পরীক্ষা চালান।",
+                            text = if (isEn) {
+                                "Start the agent, inspect a screen, or run a safe test to populate the timeline."
+                            } else {
+                                "ড্যাশবোর্ড থেকে এজেন্ট চালু করুন অথবা স্ক্রিন বিশ্লেষণ করে টাইমলাইন দেখুন।"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -444,8 +541,8 @@ fun LogsReportScreen(
                 }
             }
         } else {
-            items(filteredLogs, key = { it.id }) { log ->
-                LogEntryCard(log)
+            items(filteredEntries, key = { it.key }) { entry ->
+                TimelineEntryCard(entry = entry, isEn = isEn)
             }
         }
 
@@ -514,17 +611,17 @@ private fun ConfidenceIntervalGauge(
 }
 
 @Composable
-private fun LogEntryCard(log: AgentLogEntity) {
-    val timeText = remember(log.timestamp) {
-        SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(log.timestamp))
+private fun TimelineEntryCard(entry: TimelineEntry, isEn: Boolean) {
+    val timeText = remember(entry.timestamp) {
+        SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(entry.timestamp))
     }
-    val resultColor = when (log.result) {
+    val resultColor = when (entry.resultTag) {
         "WIN", "VERIFIED" -> MaterialTheme.colorScheme.secondary
         "LOSS", "HALTED" -> MaterialTheme.colorScheme.error
         "RECOVERY" -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.primary
     }
-    val resultBg = when (log.result) {
+    val resultBg = when (entry.resultTag) {
         "WIN", "VERIFIED" -> MaterialTheme.colorScheme.secondaryContainer
         "LOSS", "HALTED" -> MaterialTheme.colorScheme.errorContainer
         "RECOVERY" -> MaterialTheme.colorScheme.tertiaryContainer
@@ -534,7 +631,7 @@ private fun LogEntryCard(log: AgentLogEntity) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, if (entry.isRetryDiagnostic) MaterialTheme.colorScheme.error.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -550,9 +647,16 @@ private fun LogEntryCard(log: AgentLogEntity) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    StatusPill(log.result, resultColor, resultBg, leadingDot = false)
-                    CertaintyBadge(log.certainty)
-                    if (log.isSimulated) {
+                    StatusPill(entry.resultTag, resultColor, resultBg, leadingDot = false)
+                    CertaintyBadge(entry.certainty)
+                    if (entry.isRetryDiagnostic) {
+                        StatusPill(
+                            if (isEn) "RETRY" else "রিট্রাই",
+                            MaterialTheme.colorScheme.error,
+                            MaterialTheme.colorScheme.errorContainer,
+                            leadingDot = false
+                        )
+                    } else if (entry.isSimulated) {
                         StatusPill(
                             "SIM",
                             MaterialTheme.colorScheme.onSurfaceVariant,
@@ -569,26 +673,22 @@ private fun LogEntryCard(log: AgentLogEntity) {
             }
 
             Text(
-                text = buildString {
-                    append(log.action)
-                    if (log.pair.isNotBlank()) append(" • ${log.pair}")
-                    if (log.entryPrice.isNotBlank()) append(" @ ${log.entryPrice}")
-                },
+                text = entry.title,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold
             )
 
             Text(
-                text = log.reason,
+                text = entry.detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Text(
-                text = "মডিউল: ${log.module}",
+                text = (if (isEn) "Source: " else "মডিউল/অ্যাপ: ") + entry.module,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
             )
         }
     }

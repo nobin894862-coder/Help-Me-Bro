@@ -247,7 +247,7 @@ fun HumanConsentDialogHost() {
     )
 }
 
-private fun isDeviceBiometricReady(context: Context): Boolean {
+internal fun isDeviceBiometricReady(context: Context): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
     return try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -262,7 +262,7 @@ private fun isDeviceBiometricReady(context: Context): Boolean {
     }
 }
 
-private fun launchPlatformBiometricPrompt(
+internal fun launchPlatformBiometricPrompt(
     context: Context,
     title: String,
     subtitle: String,

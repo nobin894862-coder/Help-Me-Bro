@@ -86,7 +86,10 @@ import com.example.core.safety.IntegrityStatus
 import com.example.core.safety.SystemIntegrityMonitor
 import com.example.core.safety.ZeroTrustActionPolicy
 import com.example.ui.FacebookPostConfirmationGate
+import com.example.ui.ToolsViewModel
+import com.example.ui.components.ActionPreviewDialogHost
 import com.example.ui.components.HumanConsentDialogHost
+import com.example.ui.components.SetupHealthChecklistCard
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.MessageGuardScreen
 import com.example.ui.screens.SecurityVaultScreen
@@ -172,7 +175,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun HelpMeBroApp(
     vm: MainViewModel = viewModel(),
-    assistantVm: AssistantViewModel = viewModel()
+    assistantVm: AssistantViewModel = viewModel(),
+    toolsVm: ToolsViewModel = viewModel()
 ) {
     val orchState by vm.orchestratorState.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -296,23 +300,23 @@ fun HelpMeBroApp(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         if (currentSubScreen == "CALL_SCREENING") {
-            CallScreeningScreen { currentSubScreen = "MAIN" }
+            CallScreeningScreen(toolsVm = toolsVm) { currentSubScreen = "MAIN" }
             return@BoxWithConstraints
         }
         if (currentSubScreen == "EXPENSE") {
-            ExpenseTrackerScreen { currentSubScreen = "MAIN" }
+            ExpenseTrackerScreen(toolsVm = toolsVm) { currentSubScreen = "MAIN" }
             return@BoxWithConstraints
         }
         if (currentSubScreen == "VOICE_MEMO") {
-            VoiceMemoScreen { currentSubScreen = "MAIN" }
+            VoiceMemoScreen(toolsVm = toolsVm) { currentSubScreen = "MAIN" }
             return@BoxWithConstraints
         }
         if (currentSubScreen == "SOCIAL") {
-            SocialEngagementScreen { currentSubScreen = "MAIN" }
+            SocialEngagementScreen(toolsVm = toolsVm) { currentSubScreen = "MAIN" }
             return@BoxWithConstraints
         }
         if (currentSubScreen == "NUMBER_INTELLIGENCE") {
-            NumberIntelligenceScreen { currentSubScreen = "MAIN" }
+            NumberIntelligenceScreen(toolsVm = toolsVm) { currentSubScreen = "MAIN" }
             return@BoxWithConstraints
         }
 
@@ -434,6 +438,19 @@ fun HelpMeBroApp(
                     onStopVoice = vm::stopVoiceListening,
                     onStopSpeaking = vm::stopVoiceSpeaking,
                     onShowMessage = vm::showMessage,
+                    setupChecklist = {
+                        SetupHealthChecklistCard(
+                            isAccessibilityReady = isAccessibilityConnected || vm.isAccessibilityEnabledInSystem(),
+                            isNotificationListenerReady = listenerConnected || assistantVm.isListenerEnabledInSystem(),
+                            isAiReady = vm.isFirebaseAiReady() || hasConfiguredApiKey,
+                            onOpenOverlayTab = { selectedTab = 1 },
+                            onOpenSettingsTab = {
+                                selectedTab = 4
+                                moreSubTab = 1
+                            },
+                            onOpenGuardTab = { selectedTab = 2 }
+                        )
+                    },
                     modifier = contentModifier
                 )
                 1 -> Step1WakeWordScreen(
@@ -753,6 +770,7 @@ fun HelpMeBroApp(
         )
     }
 
+    ActionPreviewDialogHost()
     HumanConsentDialogHost()
 
     if (isAppLocked) {
