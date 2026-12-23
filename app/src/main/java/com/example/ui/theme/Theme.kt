@@ -3,6 +3,7 @@ package com.example.ui.theme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -11,6 +12,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.ai.WakeWordStateHolder
+import com.example.core.preferences.AppThemeMode
+import com.example.core.preferences.UserExperiencePrefs
 
 private val HelpMeBroLightColorScheme = lightColorScheme(
     primary = CobaltPrimary,
@@ -44,6 +47,38 @@ private val HelpMeBroLightColorScheme = lightColorScheme(
     outlineVariant = HairlineSlateBorder
 )
 
+private val HelpMeBroDarkColorScheme = darkColorScheme(
+    primary = SkyCobaltDark,
+    onPrimary = OnSkyCobaltDark,
+    primaryContainer = SkyCobaltDarkContainer,
+    onPrimaryContainer = SkyCobaltDark,
+    secondary = EmeraldDark,
+    onSecondary = OnSkyCobaltDark,
+    secondaryContainer = EmeraldDarkContainer,
+    onSecondaryContainer = EmeraldDark,
+    tertiary = AmberDark,
+    onTertiary = OnSkyCobaltDark,
+    tertiaryContainer = AmberDarkContainer,
+    onTertiaryContainer = AmberDark,
+    error = CrimsonDark,
+    onError = OnSkyCobaltDark,
+    errorContainer = CrimsonDarkContainer,
+    onErrorContainer = CrimsonDark,
+    background = AmoledDarkCanvas,
+    onBackground = InkLightPrimary,
+    surface = AmoledDarkSurface,
+    onSurface = InkLightPrimary,
+    surfaceVariant = AmoledDarkElevated,
+    onSurfaceVariant = InkLightSecondary,
+    surfaceContainerLowest = AmoledDarkCanvas,
+    surfaceContainerLow = AmoledDarkSurface,
+    surfaceContainer = AmoledDarkElevated,
+    surfaceContainerHigh = AmoledDarkHighest,
+    surfaceContainerHighest = AmoledDarkHighest,
+    outline = AmoledDarkBorder,
+    outlineVariant = AmoledDarkBorder
+)
+
 val HelpMeBroShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
@@ -57,11 +92,17 @@ fun HelpMeBroTheme(
     content: @Composable () -> Unit
 ) {
     val wakeState by WakeWordStateHolder.uiState.collectAsStateWithLifecycle()
+    val themeMode by UserExperiencePrefs.themeMode.collectAsStateWithLifecycle()
     val appStrings = appStringsFor(wakeState.selectedLanguage)
+    val scheme = if (themeMode == AppThemeMode.DARK) {
+        HelpMeBroDarkColorScheme
+    } else {
+        HelpMeBroLightColorScheme
+    }
 
     CompositionLocalProvider(LocalAppStrings provides appStrings) {
         MaterialTheme(
-            colorScheme = HelpMeBroLightColorScheme,
+            colorScheme = scheme,
             typography = AppTypography,
             shapes = HelpMeBroShapes,
             content = content

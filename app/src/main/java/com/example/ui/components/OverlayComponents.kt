@@ -16,6 +16,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -72,9 +73,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,12 +103,6 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.KillSwitchCrimson
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NeonCyan
-import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceElevated
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.UncertainAmber
 
 fun statusColorFor(status: AgentStatus): Color = when (status) {
@@ -120,7 +120,26 @@ fun MainActivationOrb(
     isShieldActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val targetColor = if (isShieldActive) DemoSafeGreen else statusColorFor(status)
+    val liveAmplitude by OverlayAgentHub.voiceAmplitude.collectAsStateWithLifecycle()
+    val smoothAmp by animateFloatAsState(
+        targetValue = when (status) {
+            AgentStatus.LISTENING -> liveAmplitude.coerceAtLeast(0.18f)
+            AgentStatus.SPEAKING -> liveAmplitude.coerceAtLeast(0.35f)
+            AgentStatus.PROCESSING -> 0.28f
+            else -> 0f
+        },
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "orb_amp"
+    )
+    val scheme = MaterialTheme.colorScheme
+    val targetColor = when {
+        isShieldActive -> scheme.secondary
+        status == AgentStatus.IDLE || status == AgentStatus.LISTENING -> scheme.primary
+        status == AgentStatus.PROCESSING -> scheme.tertiary
+        status == AgentStatus.SPEAKING -> scheme.secondary
+        status == AgentStatus.CRITICAL -> scheme.error
+        else -> scheme.onSurfaceVariant
+    }
     val orbColor by animateColorAsState(
         targetValue = targetColor,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -128,8 +147,8 @@ fun MainActivationOrb(
     )
     val stateScale by animateFloatAsState(
         targetValue = when (status) {
-            AgentStatus.PROCESSING, AgentStatus.SPEAKING -> 1.08f
-            AgentStatus.LISTENING -> 1.05f
+            AgentStatus.PROCESSING, AgentStatus.SPEAKING -> 1.06f + (smoothAmp * 0.06f)
+            AgentStatus.LISTENING -> 1.04f + (smoothAmp * 0.08f)
             else -> 1.0f
         },
         animationSpec = spring(
@@ -139,43 +158,69 @@ fun MainActivationOrb(
         label = "orb_state_scale"
     )
     val infiniteTransition = rememberInfiniteTransition(label = "orb_pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.93f,
-        targetValue = if (status == AgentStatus.LISTENING || status == AgentStatus.SPEAKING || status == AgentStatus.PROCESSING) 1.15f else 1.03f,
+    val wavePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (status == AgentStatus.CRITICAL) 420 else 950),
-            repeatMode = RepeatMode.Reverse
+            animation = tween(durationMillis = if (status == AgentStatus.CRITICAL) 650 else 1500),
+            repeatMode = RepeatMode.Restart
         ),
-        label = "orb_scale"
+        label = "orb_wave_phase"
     )
 
     Box(
         modifier = modifier
-            .size(62.dp)
+            .size(64.dp)
             .scale(stateScale)
             .testTag("main_activation_orb"),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(58.dp)
-                .scale(pulseScale)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            orbColor.copy(alpha = 0.48f),
-                            orbColor.copy(alpha = 0.10f),
-                            Color.Transparent
-                        )
+        // Sound-reactive radial waveform ticks driven by live mic amplitude
+        Canvas(modifier = Modifier.size(64.dp)) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val baseRadius = size.minDimension * 0.36f
+            val barCount = 16
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        orbColor.copy(alpha = 0.28f + smoothAmp * 0.22f),
+                        orbColor.copy(alpha = 0.05f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = size.minDimension * 0.50f
+                ),
+                radius = size.minDimension * 0.50f,
+                center = center
+            )
+            if (smoothAmp > 0.04f) {
+                for (i in 0 until barCount) {
+                    val angle = (2.0 * PI * i / barCount).toFloat()
+                    val harmonic = 0.5f + 0.5f * sin(wavePhase * 2f + i * 0.85f)
+                    val len = (3.dp.toPx() + 8.dp.toPx() * smoothAmp * harmonic)
+                    val start = Offset(
+                        center.x + cos(angle) * baseRadius,
+                        center.y + sin(angle) * baseRadius
                     )
-                )
-        )
+                    val end = Offset(
+                        center.x + cos(angle) * (baseRadius + len),
+                        center.y + sin(angle) * (baseRadius + len)
+                    )
+                    drawLine(
+                        color = orbColor.copy(alpha = 0.45f + 0.45f * harmonic),
+                        start = start,
+                        end = end,
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(42.dp)
                 .clip(CircleShape)
-                .background(ObsidianSurface.copy(alpha = 0.98f))
+                .background(scheme.surface.copy(alpha = 0.98f))
                 .border(2.dp, orbColor, CircleShape),
             contentAlignment = Alignment.Center
         ) {
@@ -183,7 +228,7 @@ fun MainActivationOrb(
                 imageVector = if (isShieldActive) Icons.Default.Shield else Icons.Default.GraphicEq,
                 contentDescription = status.name,
                 tint = orbColor,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -205,7 +250,7 @@ fun FloatingCommandOrbOverlay(
     val rimColor = if (isSensitiveAppBlocked) DemoSafeGreen else statusColorFor(status)
 
     Surface(
-        color = ObsidianSurface.copy(alpha = 0.98f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
         shape = RoundedCornerShape(32.dp),
         border = BorderStroke(1.5.dp, rimColor),
         shadowElevation = 8.dp,
@@ -251,7 +296,7 @@ fun FloatingCommandOrbOverlay(
                     text = if (strings.language == AgentLanguage.ENGLISH) "Tap Orb" else "ট্যাপ করুন",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 10.sp,
-                    color = TextPrimary
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
 
@@ -261,7 +306,7 @@ fun FloatingCommandOrbOverlay(
                 shape = RoundedCornerShape(22.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = KillSwitchCrimson,
-                    contentColor = Color.White
+                    contentColor = MaterialTheme.colorScheme.onError
                 ),
                 modifier = Modifier
                     .height(48.dp)
@@ -384,9 +429,9 @@ fun SubAgentGraph(
         nodes.forEach { node ->
             val dotColor = statusColorFor(node.status)
             Surface(
-                color = ObsidianSurfaceElevated,
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, ObsidianBorder),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -420,7 +465,7 @@ fun SubAgentGraph(
                             Text(
                                 text = node.activeTask,
                                 fontSize = 11.sp,
-                                color = TextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -467,7 +512,7 @@ fun ThoughtLogList(
                     text = log.thought,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    color = TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -492,7 +537,7 @@ fun EmergencyStopButton(
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = KillSwitchCrimson,
-            contentColor = Color.White
+            contentColor = MaterialTheme.colorScheme.onError
         )
     ) {
         Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(22.dp))
@@ -543,7 +588,7 @@ fun OverlayDashboardCard(
     val statusText = if (isEn) status.labelEn else status.labelBn
 
     Surface(
-        color = ObsidianSurface.copy(alpha = 0.99f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.99f),
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.5.dp, if (isSensitiveAppBlocked) DemoSafeGreen else statusColorFor(status)),
         shadowElevation = 10.dp,
@@ -576,7 +621,7 @@ fun OverlayDashboardCard(
                             text = AgentIdentityConfig.DISPLAY_NAME_EN,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            color = TextPrimary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = statusText,
@@ -626,7 +671,7 @@ fun OverlayDashboardCard(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = strings.hideOverlayDashboard,
-                            tint = TextPrimary,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -666,7 +711,7 @@ fun OverlayDashboardCard(
                                     "${strings.bankingShieldBody} ($blockedPackageName)"
                                 } else strings.bankingShieldBody,
                                 fontSize = 11.sp,
-                                color = TextPrimary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -714,13 +759,13 @@ fun OverlayDashboardCard(
                             Text(
                                 text = diag.messageBn,
                                 fontSize = 11.sp,
-                                color = TextPrimary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = diag.recoveryGuideBn,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = TextSecondary
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -780,7 +825,7 @@ fun OverlayDashboardCard(
                             text = step.detail,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
-                            color = TextPrimary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -788,11 +833,11 @@ fun OverlayDashboardCard(
 
             // Live Findings Card
             Surface(
-                color = ObsidianSurface,
+                color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (latestFinding != null) statusColorFor(status).copy(alpha = 0.75f) else ObsidianBorder
+                    if (latestFinding != null) statusColorFor(status).copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -839,7 +884,7 @@ fun OverlayDashboardCard(
                             text = latestFinding.headline,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -847,7 +892,7 @@ fun OverlayDashboardCard(
                             text = latestFinding.details,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
-                            color = TextPrimary.copy(alpha = 0.9f),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -865,7 +910,7 @@ fun OverlayDashboardCard(
                         Text(
                             text = strings.noFindingsHint,
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -925,8 +970,8 @@ fun OverlayDashboardCard(
                             onClick = onVoiceInterrupt,
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isListeningForCorrection) UncertainAmber else ObsidianSurfaceElevated,
-                                contentColor = if (isListeningForCorrection) Color.White else NeonCyan
+                                containerColor = if (isListeningForCorrection) UncertainAmber else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (isListeningForCorrection) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.primary
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -1075,7 +1120,7 @@ fun OverlayDashboardCard(
                 }
             }
 
-            HorizontalDivider(color = ObsidianBorder)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
             // SubAgentGraph
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1099,9 +1144,9 @@ fun OverlayDashboardCard(
                 items(subAgents, key = { it.id }) { node ->
                     val dotColor = statusColorFor(node.status)
                     Surface(
-                        color = ObsidianSurface,
+                        color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, ObsidianBorder),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1135,7 +1180,7 @@ fun OverlayDashboardCard(
                                     Text(
                                         text = node.activeTask,
                                         fontSize = 11.sp,
-                                        color = TextSecondary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1155,9 +1200,9 @@ fun OverlayDashboardCard(
 
             // ThoughtLogs
             Surface(
-                color = ObsidianSurface,
+                color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, ObsidianBorder),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {

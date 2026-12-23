@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ScreenshotMonitor
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,7 +85,6 @@ import com.example.ui.components.EmergencyStopButton
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.DemoSafeGreen
 import com.example.ui.theme.LocalAppStrings
-import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.UncertainAmber
 import kotlin.math.max
 
@@ -257,7 +257,7 @@ fun DualStreamCameraScreen(
                         tint = when {
                             isScreenShielded -> DemoSafeGreen
                             hasScreenFrame -> CobaltPrimary
-                            else -> TextSecondary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
                     Spacer(Modifier.width(10.dp))
@@ -281,7 +281,7 @@ fun DualStreamCameraScreen(
                                 "শুধুমাত্র বাটনে চাপলেই ক্যামেরা ও স্ক্রিন একসাথে বিশ্লেষণ হবে।"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -291,7 +291,7 @@ fun DualStreamCameraScreen(
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -309,7 +309,7 @@ fun DualStreamCameraScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color.White.copy(alpha = 0.92f))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
                                     .padding(16.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -353,7 +353,7 @@ fun DualStreamCameraScreen(
                                 "শুধু এই পর্দা খোলা থাকলে এবং আপনি বাটনে চাপলে ছবি নেওয়া হবে।"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(14.dp))
                         Button(
@@ -425,7 +425,7 @@ fun DualStreamCameraScreen(
             ) {
                 if (isCapturing || agentStatus == AgentStatus.PROCESSING) {
                     CircularProgressIndicator(
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onPrimary,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(20.dp)
                     )
@@ -441,6 +441,47 @@ fun DualStreamCameraScreen(
                         else -> if (isEn) "Capture & Analyze (Screen + Camera)" else "ছবি তুলে একসাথে বিশ্লেষণ করুন"
                     },
                     fontWeight = FontWeight.Bold
+                )
+            }
+
+            // One-Tap Document Reader & Bengali Translator
+            OutlinedButton(
+                onClick = {
+                    if (!hasCameraPermission || isCapturing) return@OutlinedButton
+                    isCapturing = true
+                    imageCapture.takePicture(
+                        ContextCompat.getMainExecutor(context),
+                        object : ImageCapture.OnImageCapturedCallback() {
+                            override fun onCaptureSuccess(image: ImageProxy) {
+                                val bmp = imageProxyToUprightBitmap(image, maxDimPx = 1080)
+                                image.close()
+                                isCapturing = false
+                                if (bmp != null) {
+                                    CollaborativeInspectionCoordinator.inspectDualStream(
+                                        cameraBitmap = bmp,
+                                        userQuestion = "এই ডকুমেন্ট, বিল বা নোটিশের মূল লেখা সহজ বাংলায় অনুবাদ করে ৩-৪ লাইনে পড়ে শোনাও।"
+                                    )
+                                }
+                            }
+
+                            override fun onError(exception: ImageCaptureException) {
+                                isCapturing = false
+                                cameraErrorText = if (isEn) "Capture failed." else "ছবি তুলতে ব্যর্থ।"
+                            }
+                        }
+                    )
+                },
+                enabled = hasCameraPermission && !isCapturing && agentStatus != AgentStatus.PROCESSING,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("dual_stream_translate_btn")
+            ) {
+                Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (isEn) "Read & Translate Document in Bangla" else "ডকুমেন্ট / লেখা বাংলায় অনুবাদ করে শোনাও",
+                    fontWeight = FontWeight.SemiBold
                 )
             }
 
@@ -498,7 +539,7 @@ fun DualStreamCameraScreen(
                                 "ক্যামেরা কোনো কাগজ, চার্ট বা স্ক্রিনের দিকে ধরে ওপরের বাটনে চাপুন — এজেন্ট মুখে ও লেখায় ফলাফল জানাবে।"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

@@ -25,16 +25,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.ai.AgentLanguage
 import com.example.core.safety.SecretRedactor
-import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.LocalAppStrings
-import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -95,12 +92,12 @@ fun ContactDisambiguationDialogHost() {
 
     AlertDialog(
         onDismissRequest = { ContactDisambiguationGate.cancel() },
-        containerColor = Color.White,
+        containerColor = MaterialTheme.colorScheme.surface,
         icon = {
             Icon(
                 imageVector = Icons.Default.Group,
                 contentDescription = null,
-                tint = CobaltPrimary
+                tint = MaterialTheme.colorScheme.primary
             )
         },
         title = {
@@ -122,7 +119,7 @@ fun ContactDisambiguationDialogHost() {
                         "ভুল নম্বরে মেসেজ যাওয়া ঠেকাতে সঠিক বন্ধু নির্বাচন করুন:"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(2.dp))
                 active.candidates.forEachIndexed { idx, candidate ->
@@ -144,7 +141,7 @@ fun ContactDisambiguationDialogHost() {
                             Icon(
                                 imageVector = Icons.Default.Person,
                                 contentDescription = null,
-                                tint = CobaltPrimary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(Modifier.width(10.dp))

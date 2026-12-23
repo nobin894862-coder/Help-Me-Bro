@@ -47,6 +47,8 @@ sealed interface AgentCommandIntent {
     data class OpenAppAndScroll(val appQuery: String, val forward: Boolean) : AgentCommandIntent
     data class ComposeWhatsAppMessage(val recipientQuery: String, val messageText: String) : AgentCommandIntent
     data class RunRoutineMacro(val macro: RoutineMacro) : AgentCommandIntent
+    data class TranslateScreen(val query: String = "") : AgentCommandIntent
+    data class RecallScreenMemory(val query: String = "") : AgentCommandIntent
     data class Correction(val text: String) : AgentCommandIntent
 }
 
@@ -77,6 +79,33 @@ object AgentCommandRouter {
         // 0. Saved / Built-in Voice Routine Macros ("মর্নিং ব্রিফিং", "ইভনিং চেক", custom shortcuts)
         RoutineMacroManager.findMatchingMacro(redacted)?.let { macro ->
             return AgentCommandIntent.RunRoutineMacro(macro)
+        }
+
+        // 0.2 Encrypted 7-day Screen Memory lookup ("আগে কী দেখেছিলাম?", "what did I see earlier")
+        if (containsAny(
+                lower,
+                "আগে কী দেখেছিলাম", "আগে কি দেখেছিলাম", "গতকাল কী দেখেছিলাম", "গতকাল কি দেখেছিলাম",
+                "স্ক্রিন মেমোরি", "আগের স্ক্রিন", "earlier screen", "what did i see", "screen memory", "remember screen"
+            )
+        ) {
+            return AgentCommandIntent.RecallScreenMemory(redacted)
+        }
+
+        // 0.4 Bengali Screen / Document Translator ("বাংলায় অনুবাদ করো", "বাংলায় পড়ে শোনাও", "translate screen")
+        if (containsAny(
+                lower,
+                "বাংলায় অনুবাদ", "বাংলায় অনুবাদ", "বাংলায় পড়ে শোনাও", "বাংলায় পড়ে শোনাও",
+                "বাংলায় বুঝিয়ে বলো", "বাংলায় বুঝিয়ে বলো", "translate screen", "read in bangla",
+                "translate this", "read document", "ডকুমেন্ট পড়ো", "বিল পড়ো", "এটার মানে বাংলায়"
+            )
+        ) {
+            return AgentCommandIntent.TranslateScreen(redacted)
+        }
+
+        // 0.6 Natural follow-up scroll ("আরেকটু নিচে যাও", "scroll more")
+        if (FollowUpContextMemory.isFollowUpScrollPhrase(lower)) {
+            val scrollUp = containsAny(lower, "উপর", "ওপর", "up", "back")
+            return AgentCommandIntent.Scroll(forward = !scrollUp)
         }
 
         // 1. WhatsApp assisted message compose (stops strictly before Send for approval!)

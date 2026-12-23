@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -99,7 +100,7 @@ fun OverlayZoneMarkersLayer(
             Box(
                 modifier = Modifier
                     .offset { IntOffset(rect[0].roundToInt(), tagY.roundToInt()) }
-                    .background(color = Color.White.copy(alpha = 0.95f), shape = RoundedCornerShape(6.dp))
+                    .background(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f), shape = RoundedCornerShape(6.dp))
                     .border(width = 1.dp, color = color, shape = RoundedCornerShape(6.dp))
                     .padding(horizontal = 5.dp, vertical = 1.dp)
             ) {

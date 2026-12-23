@@ -10,14 +10,18 @@ import com.example.core.agent.ActionConfidenceOutcome
 import com.example.core.agent.ActionConfidenceTracker
 import com.example.core.agent.AgentCommandIntent
 import com.example.core.agent.AgentCommandRouter
+import com.example.core.agent.FollowUpContextMemory
 import com.example.core.agent.GlobalSystemActionBridge
 import com.example.core.agent.InstalledAppLauncher
 import com.example.core.agent.IntelligentRetryExecutor
 import com.example.core.agent.RetryOutcome
 import com.example.core.agent.RoutineMacro
 import com.example.core.agent.RoutineMacroManager
+import com.example.core.agent.ScreenMemorySource
+import com.example.core.agent.ScreenMemoryVault
 import com.example.core.agent.ScreenSnapshot
 import com.example.core.agent.UniversalUiTraversalEngine
+import com.example.core.preferences.UserExperiencePrefs
 import com.example.ui.components.ContactDisambiguationGate
 import com.example.core.ai.AgentLanguage
 import com.example.core.ai.AiNotConfiguredException
@@ -44,6 +48,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "CollabInspection"
 
@@ -85,13 +90,18 @@ object CollaborativeInspectionCoordinator {
             val appContext = context.applicationContext
             appContextRef = appContext
             EncryptedRuleCache.init(appContext)
+            UserExperiencePrefs.init(appContext)
             RoutineMacroManager.init(appContext)
             ActionConfidenceTracker.init(appContext)
+            ScreenMemoryVault.init(appContext)
             val db = HelpMeBroDatabase.getInstance(appContext)
             val repo = HelpMeBroRepository(db.dao())
             repository = repo
             geminiClient = GeminiOperatorClient(appContext)
             voiceManager = AndroidVoiceManager(appContext).apply {
+                setOnAmplitudeChangedListener { amp ->
+                    OverlayAgentHub.setVoiceAmplitude(amp)
+                }
                 configureAutoBargeIn(OverlayAgentHub.autoBargeInEnabled.value) {
                     if (OverlayAgentHub.autoBargeInEnabled.value) {
                         triggerVoiceInterruption(appContext)
@@ -207,6 +217,7 @@ object CollaborativeInspectionCoordinator {
                     effectiveFrame.captureMethod == "BLOCKED_SENSITIVE_APP"
                 ) {
                     OverlayAgentHub.publishDetectedZones(emptyList())
+                    FollowUpContextMemory.clear()
                     OverlayAgentHub.setSensitiveAppBlocked(true, pkg)
                     val shieldTitle = strings.bankingShieldTitle
                     val shieldBody = strings.bankingShieldBody
@@ -245,6 +256,13 @@ object CollaborativeInspectionCoordinator {
 
                 val ctx = appContextRef
                 val result = if (ctx != null) {
+                    val personaHint = UserExperiencePrefs.personaInstruction(lang == AgentLanguage.ENGLISH)
+                    val followUpLine = FollowUpContextMemory.buildPromptContextLine(lang == AgentLanguage.ENGLISH)
+                    val composedPrompt = listOfNotNull(
+                        personaHint.takeIf { it.isNotBlank() },
+                        followUpLine.takeIf { it.isNotBlank() },
+                        extraUserPrompt?.let { SecretRedactor.redact(it) }
+                    ).joinToString("\n").ifBlank { null }
                     val outcome = IntelligentRetryExecutor.executeWithRetry(
                         context = ctx,
                         actionName = if (lang == AgentLanguage.ENGLISH) "Screen Inspection" else "স্ক্রিন বিশ্লেষণ",
@@ -264,7 +282,7 @@ object CollaborativeInspectionCoordinator {
                             visibleTexts = combinedVisibleTexts,
                             screenshotBitmap = effectiveFrame.bitmap,
                             correctionRules = activeRules.map { SecretRedactor.redact(it.correctionText) },
-                            extraUserPrompt = extraUserPrompt?.let { SecretRedactor.redact(it) },
+                            extraUserPrompt = composedPrompt,
                             language = lang
                         )
                     }
@@ -314,6 +332,19 @@ object CollaborativeInspectionCoordinator {
                     appliedRulesCount = activeRules.size
                 )
                 OverlayAgentHub.publishScreenFinding(finding)
+                FollowUpContextMemory.recordFinding(finding.headline, pkg)
+                val memorySource = when {
+                    extraUserPrompt?.contains("অনুবাদ") == true || extraUserPrompt?.contains("translate", true) == true ->
+                        ScreenMemorySource.TRANSLATION
+                    else -> ScreenMemorySource.SCREEN
+                }
+                ScreenMemoryVault.record(
+                    context = appContextRef,
+                    headline = finding.headline,
+                    summary = finding.details,
+                    source = memorySource,
+                    packageName = pkg
+                )
                 ActionConfidenceTracker.record(
                     context = appContextRef,
                     actionName = if (lang == AgentLanguage.ENGLISH) "Screen Inspection" else "স্ক্রিন বিশ্লেষণ",
@@ -443,6 +474,21 @@ object CollaborativeInspectionCoordinator {
                     appliedRulesCount = activeRules.size
                 )
                 OverlayAgentHub.publishScreenFinding(finding)
+                if (!isSensitive) {
+                    FollowUpContextMemory.recordFinding(finding.headline, pkg)
+                    val memSrc = when {
+                        userQuestion?.contains("ডকুমেন্ট") == true || userQuestion?.contains("অনুবাদ") == true ||
+                            userQuestion?.contains("translate", true) == true -> ScreenMemorySource.DOCUMENT
+                        else -> ScreenMemorySource.CAMERA
+                    }
+                    ScreenMemoryVault.record(
+                        context = appContextRef,
+                        headline = finding.headline,
+                        summary = finding.details,
+                        source = memSrc,
+                        packageName = pkg
+                    )
+                }
                 OverlayAgentHub.setAgentStatus(AgentStatus.SPEAKING)
                 voiceManager?.speak(finding.spokenAnnouncement, force = true)
             } catch (e: CancellationException) {
@@ -518,6 +564,14 @@ object CollaborativeInspectionCoordinator {
                 runRoutineMacro(ctx, intent.macro)
             }
 
+            is AgentCommandIntent.TranslateScreen -> {
+                translateAndReadCurrentScreen()
+            }
+
+            is AgentCommandIntent.RecallScreenMemory -> {
+                recallRecentScreenMemory(intent.query)
+            }
+
             is AgentCommandIntent.ComposeWhatsAppMessage -> {
                 val ctx = appCtx ?: return
                 executeWhatsAppComposeWithApproval(ctx, intent.recipientQuery, intent.messageText, isEn)
@@ -538,6 +592,7 @@ object CollaborativeInspectionCoordinator {
                     messageEn = "Allow the agent to scroll $dirEn on the active screen?"
                 ) {
                     val ok = AccessibilityBridge.performDynamicScroll(forward = intent.forward)
+                    FollowUpContextMemory.recordScrollDirection(intent.forward)
                     val msg = if (ok) {
                         if (isEn) "Scrolled $dirEn." else "$dirBn স্ক্রল করা হয়েছে।"
                     } else {
@@ -660,6 +715,9 @@ object CollaborativeInspectionCoordinator {
                 detail = if (isEn) "Opening ${entry.label}..." else "${entry.label} খোলা হচ্ছে..."
             )
             val ok = InstalledAppLauncher.launchPackage(context, entry.packageName)
+            if (ok && !isSensitive) {
+                FollowUpContextMemory.recordAppContext(entry.label, entry.packageName)
+            }
             val msg = if (ok) {
                 if (isEn) "Opened ${entry.label}." else "${entry.label} ওপেন করা হয়েছে।"
             } else {
@@ -1014,16 +1072,148 @@ object CollaborativeInspectionCoordinator {
                 OverlayAgentHub.registerActiveJob(job)
             }
             else -> {
-                ActionConfidenceTracker.record(
-                    context = context,
-                    actionName = macro.titleBn,
-                    outcome = ActionConfidenceOutcome.SUCCESS,
-                    confidencePercent = 92,
-                    summary = if (isEn) "Executing custom shortcut." else "কাস্টম শর্টকাট চালু হয়েছে।"
-                )
-                handleUserCommandOrCorrection(macro.commandSequence)
+                val steps = macro.resolvedSteps()
+                if (steps.size <= 1) {
+                    ActionConfidenceTracker.record(
+                        context = context,
+                        actionName = macro.titleBn,
+                        outcome = ActionConfidenceOutcome.SUCCESS,
+                        confidencePercent = 92,
+                        summary = if (isEn) "Executing custom shortcut." else "কাস্টম শর্টকাট চালু হয়েছে।"
+                    )
+                    steps.firstOrNull()?.let { handleUserCommandOrCorrection(it) }
+                } else {
+                    val scope = OverlayAgentHub.ensureActiveScope()
+                    val job = scope.launch {
+                        var completedSteps = 0
+                        var stoppedForApproval = false
+                        try {
+                            for ((idx, stepCmd) in steps.withIndex()) {
+                                ensureActive()
+                                OverlayAgentHub.updateLiveStep(
+                                    title = macro.titleBn,
+                                    stepIndex = idx + 1,
+                                    totalSteps = steps.size,
+                                    detail = stepCmd
+                                )
+                                handleUserCommandOrCorrection(stepCmd)
+                                completedSteps = idx + 1
+                                if (idx < steps.lastIndex) {
+                                    delay(350L)
+                                    // Wait cleanly for any spawned step job before launching the next step
+                                    withTimeoutOrNull(25_000L) {
+                                        while (OverlayAgentHub.activeInspectionJob?.isActive == true) {
+                                            ensureActive()
+                                            delay(200L)
+                                        }
+                                    }
+                                    // Wait cleanly if a human approval or contact disambiguation dialog is open
+                                    withTimeoutOrNull(60_000L) {
+                                        while (
+                                            HumanConsentGate.pendingRequest.value != null ||
+                                            ContactDisambiguationGate.pending.value != null
+                                        ) {
+                                            ensureActive()
+                                            delay(200L)
+                                        }
+                                    }
+                                    if (
+                                        HumanConsentGate.pendingRequest.value != null ||
+                                        ContactDisambiguationGate.pending.value != null
+                                    ) {
+                                        stoppedForApproval = true
+                                        OverlayAgentHub.addThought(
+                                            if (isEn) "Chain paused awaiting approval at step ${idx + 1}/${steps.size}."
+                                            else "অনুমোদনের অপেক্ষায় ধাপ ${idx + 1}/${steps.size}-এ চেইন থামানো হয়েছে।"
+                                        )
+                                        break
+                                    }
+                                    delay(600L)
+                                }
+                            }
+                            ActionConfidenceTracker.record(
+                                context = context,
+                                actionName = macro.titleBn,
+                                outcome = if (stoppedForApproval) ActionConfidenceOutcome.PARTIAL else ActionConfidenceOutcome.SUCCESS,
+                                confidencePercent = if (stoppedForApproval) 72 else 93,
+                                summary = if (isEn) {
+                                    "Ran $completedSteps/${steps.size}-step workflow."
+                                } else {
+                                    "${steps.size} ধাপের মধ্যে $completedSteps ধাপ চালানো হয়েছে।"
+                                }
+                            )
+                            delay(600L)
+                            OverlayAgentHub.clearLiveStep()
+                        } catch (e: CancellationException) {
+                            OverlayAgentHub.clearLiveStep()
+                            throw e
+                        } finally {
+                            coroutineContext[Job]?.let { OverlayAgentHub.clearActiveMacroJob(it) }
+                        }
+                    }
+                    OverlayAgentHub.registerActiveMacroJob(job)
+                }
             }
         }
+    }
+
+    /**
+     * One-tap Bengali screen translator & document reader using current safe frame.
+     */
+    fun translateAndReadCurrentScreen() {
+        val personaHint = UserExperiencePrefs.personaInstruction(isEn = false)
+        val prompt = "বর্তমান স্ক্রিনে থাকা যেকোনো লেখা, বিল, নোটিশ বা পোস্টের মূল তথ্য সহজ বাংলায় অনুবাদ করে সংক্ষেপে ৩-৪ লাইনে বুঝিয়ে বলো। $personaHint"
+        inspectCurrentScreen(extraUserPrompt = prompt)
+    }
+
+    /**
+     * Answers "আগে কী দেখেছিলাম?" / "what did I see earlier" from encrypted 7-day ScreenMemoryVault.
+     */
+    fun recallRecentScreenMemory(rawQuery: String = "") {
+        val lang = WakeWordStateHolder.uiState.value.selectedLanguage
+        val isEn = lang == AgentLanguage.ENGLISH
+        val cleanQuery = rawQuery
+            .replace(Regex("(আগে কী দেখেছিলাম|আগে কি দেখেছিলাম|গতকাল কী দেখেছিলাম|গতকাল কি দেখেছিলাম|স্ক্রিন মেমোরি|আগের স্ক্রিন|what did i see earlier|what did i see|earlier screen|screen memory|\\?)"), "")
+            .trim()
+        val matches = ScreenMemoryVault.search(cleanQuery).take(3)
+        if (matches.isEmpty()) {
+            val msg = if (isEn) {
+                "No saved non-banking screen memories found in the last 7 days."
+            } else {
+                "গত ৭ দিনে কোনো সংরক্ষিত সাধারণ স্ক্রিন মেমোরি পাওয়া যায়নি।"
+            }
+            OverlayAgentHub.addThought(msg)
+            voiceManager?.speak(msg, force = true)
+            return
+        }
+        val top = matches.first()
+        val headline = if (isEn) "Recalled from 7-day Memory" else "৭ দিনের স্ক্রিন মেমোরি থেকে"
+        val details = matches.joinToString("\n• ", prefix = "• ") { "${it.headline}: ${it.summary.take(90)}" }
+        val spoken = if (isEn) {
+            "Earlier you saw ${top.headline}. ${top.summary.take(120)}"
+        } else {
+            "আগে আপনি দেখেছিলেন: ${top.headline}। ${top.summary.take(120)}"
+        }
+        OverlayAgentHub.publishScreenFinding(
+            ScreenFinding(
+                targetPackage = top.packageName,
+                headline = headline,
+                details = details,
+                spokenAnnouncement = spoken,
+                confidenceLabel = "নিশ্চিত",
+                captureMethod = "ENCRYPTED_MEMORY"
+            )
+        )
+        OverlayAgentHub.setAgentStatus(AgentStatus.SPEAKING)
+        voiceManager?.speak(spoken, force = true)
+    }
+
+    /**
+     * Reads live Room tasks/expenses/memos and speaks/displays the Bengali briefing.
+     */
+    fun speakBriefingNotificationText(context: Context, spokenText: String) {
+        init(context)
+        voiceManager?.speak(spokenText, force = true)
     }
 
     /**

@@ -85,6 +85,7 @@ import com.example.core.service.WakeWordForegroundService
 import com.example.ui.components.FrontCameraPresenceCard
 import com.example.ui.components.OverlayDashboardCard
 import com.example.ui.components.RoutineAndConfidenceCard
+import com.example.ui.components.ScreenMemoryAndTranslatorCard
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.LocalAppStrings
@@ -569,6 +570,11 @@ fun Step1WakeWordScreen(
         // 2.3 Voice Routine Shortcuts & Action Confidence Reports
         item {
             RoutineAndConfidenceCard(onShowMessage = onShowMessage)
+        }
+
+        // 2.4 Bengali Screen Translator & Encrypted 7-Day Memory
+        item {
+            ScreenMemoryAndTranslatorCard(onShowMessage = onShowMessage)
         }
 
         // 2.5 Saved Collaborative Correction Rules (Room-backed)

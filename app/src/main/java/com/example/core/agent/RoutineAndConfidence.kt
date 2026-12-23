@@ -18,8 +18,18 @@ data class RoutineMacro(
     val titleEn: String,
     val triggerPhrase: String,
     val commandSequence: String,
-    val isBuiltIn: Boolean = false
-)
+    val isBuiltIn: Boolean = false,
+    val steps: List<String> = emptyList()
+) {
+    /**
+     * Returns ordered executable steps (1..5). Supports both legacy single-command
+     * macros and multi-step chain workflows seamlessly.
+     */
+    fun resolvedSteps(): List<String> {
+        val cleanSteps = steps.map { it.trim() }.filter { it.isNotBlank() }.take(5)
+        return if (cleanSteps.isNotEmpty()) cleanSteps else listOf(commandSequence.trim()).filter { it.isNotBlank() }
+    }
+}
 
 enum class ActionConfidenceOutcome(val labelBn: String, val labelEn: String) {
     SUCCESS("সফল", "SUCCESS"),
@@ -91,19 +101,33 @@ object RoutineMacroManager {
     }
 
     fun addCustomMacro(context: Context, title: String, triggerPhrase: String, commandSequence: String): RoutineMacro? {
+        return addCustomChainMacro(context, title, triggerPhrase, listOf(commandSequence))
+    }
+
+    fun addCustomChainMacro(
+        context: Context,
+        title: String,
+        triggerPhrase: String,
+        rawSteps: List<String>
+    ): RoutineMacro? {
         init(context)
         val safeTitle = SecretRedactor.redact(title.trim()).take(32)
         val safeTrigger = SecretRedactor.redact(triggerPhrase.trim()).take(40)
-        val safeCommand = SecretRedactor.redact(commandSequence.trim()).take(160)
-        if (safeTitle.isBlank() || safeTrigger.isBlank() || safeCommand.isBlank()) return null
+        val safeSteps = rawSteps
+            .map { SecretRedactor.redact(it.trim()).take(160) }
+            .filter { it.isNotBlank() }
+            .take(5)
+        if (safeTitle.isBlank() || safeTrigger.isBlank() || safeSteps.isEmpty()) return null
 
+        val summaryCmd = safeSteps.joinToString(" → ")
         val newMacro = RoutineMacro(
-            id = "custom_${System.currentTimeMillis()}",
+            id = "custom_${System.currentTimeMillis()}_${_macros.value.size}",
             titleBn = safeTitle,
             titleEn = safeTitle,
             triggerPhrase = safeTrigger,
-            commandSequence = safeCommand,
-            isBuiltIn = false
+            commandSequence = summaryCmd,
+            isBuiltIn = false,
+            steps = safeSteps
         )
         val customOnly = _macros.value.filterNot { it.isBuiltIn } + newMacro
         persistCustom(context, customOnly)
@@ -135,17 +159,43 @@ object RoutineMacroManager {
         }
     }
 
-    private fun persistCustom(context: Context, list: List<RoutineMacro>) {
+    fun exportCustomMacrosJson(): JSONArray {
+        return serializeCustomArray(_macros.value.filterNot { it.isBuiltIn })
+    }
+
+    fun importCustomMacrosJson(context: Context, array: JSONArray): Int {
+        init(context)
+        val imported = deserialize(array.toString())
+        if (imported.isEmpty()) return 0
+        val existingTriggers = _macros.value.filterNot { it.isBuiltIn }
+            .map { it.triggerPhrase.lowercase(Locale.ROOT) }
+            .toMutableSet()
+        val toAdd = imported.filter { m -> existingTriggers.add(m.triggerPhrase.lowercase(Locale.ROOT)) }
+        val customOnly = _macros.value.filterNot { it.isBuiltIn } + toAdd
+        persistCustom(context, customOnly)
+        _macros.value = builtInMacros + customOnly
+        return toAdd.size
+    }
+
+    private fun serializeCustomArray(list: List<RoutineMacro>): JSONArray {
         val arr = JSONArray()
         list.forEach { m ->
+            val stepsArr = JSONArray()
+            m.resolvedSteps().forEach { stepsArr.put(it) }
             arr.put(
                 JSONObject()
                     .put("id", m.id)
                     .put("title", m.titleBn)
                     .put("trigger", m.triggerPhrase)
                     .put("cmd", m.commandSequence)
+                    .put("steps", stepsArr)
             )
         }
+        return arr
+    }
+
+    private fun persistCustom(context: Context, list: List<RoutineMacro>) {
+        val arr = serializeCustomArray(list)
         openPrefs(context.applicationContext).edit().putString(KEY_CUSTOM_MACROS, arr.toString()).apply()
     }
 
@@ -157,15 +207,26 @@ object RoutineMacroManager {
                 val title = SecretRedactor.redact(o.optString("title").trim())
                 val trigger = SecretRedactor.redact(o.optString("trigger").trim())
                 val cmd = SecretRedactor.redact(o.optString("cmd").trim())
-                if (title.isNotBlank() && trigger.isNotBlank() && cmd.isNotBlank()) {
+                val stepsJson = o.optJSONArray("steps")
+                val parsedSteps = buildList {
+                    if (stepsJson != null) {
+                        for (sIdx in 0 until stepsJson.length()) {
+                            val step = SecretRedactor.redact(stepsJson.optString(sIdx).trim()).take(160)
+                            if (step.isNotBlank()) add(step)
+                        }
+                    }
+                }.take(5)
+                val finalSteps = if (parsedSteps.isNotEmpty()) parsedSteps else listOfNotNull(cmd.takeIf { it.isNotBlank() })
+                if (title.isNotBlank() && trigger.isNotBlank() && finalSteps.isNotEmpty()) {
                     add(
                         RoutineMacro(
                             id = o.optString("id", "custom_$i"),
                             titleBn = title,
                             titleEn = title,
                             triggerPhrase = trigger,
-                            commandSequence = cmd,
-                            isBuiltIn = false
+                            commandSequence = cmd.ifBlank { finalSteps.joinToString(" → ") },
+                            isBuiltIn = false,
+                            steps = finalSteps
                         )
                     )
                 }

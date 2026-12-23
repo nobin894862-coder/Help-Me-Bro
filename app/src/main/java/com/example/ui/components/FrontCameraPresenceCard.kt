@@ -52,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -68,10 +67,7 @@ import com.example.core.ai.AgentLanguage
 import com.example.core.overlay.AgentStatus
 import com.example.core.overlay.CollaborativeInspectionCoordinator
 import com.example.core.overlay.OverlayAgentHub
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.DemoSafeGreen
 import com.example.ui.theme.LocalAppStrings
-import com.example.ui.theme.TextSecondary
 import kotlin.math.max
 
 /**
@@ -172,17 +168,18 @@ fun FrontCameraPresenceCard(
         }
     }
 
+    val scheme = MaterialTheme.colorScheme
     val indicatorColor by animateColorAsState(
-        targetValue = if (isPresenceEnabled && hasPermission) DemoSafeGreen else Color(0xFF94A3B8),
+        targetValue = if (isPresenceEnabled && hasPermission) scheme.secondary else scheme.outline,
         label = "front_cam_dot"
     )
 
     Surface(
-        color = Color.White,
+        color = scheme.surface,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(
             width = if (isPresenceEnabled && hasPermission) 1.5.dp else 1.dp,
-            color = if (isPresenceEnabled && hasPermission) DemoSafeGreen else MaterialTheme.colorScheme.outline
+            color = if (isPresenceEnabled && hasPermission) scheme.secondary else scheme.outline
         ),
         shadowElevation = 2.dp,
         modifier = modifier
@@ -202,7 +199,7 @@ fun FrontCameraPresenceCard(
                     .width(86.dp)
                     .height(112.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFFF1F5F9)),
+                    .background(scheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 if (isPresenceEnabled && hasPermission) {
@@ -219,7 +216,7 @@ fun FrontCameraPresenceCard(
                         Icon(
                             imageVector = Icons.Default.VideocamOff,
                             contentDescription = null,
-                            tint = Color(0xFF64748B),
+                            tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(28.dp)
                         )
                         Spacer(Modifier.height(4.dp))
@@ -227,7 +224,7 @@ fun FrontCameraPresenceCard(
                             text = if (isEn) "OFF" else "বন্ধ",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF64748B)
+                            color = scheme.onSurfaceVariant
                         )
                     }
                 }
@@ -249,7 +246,7 @@ fun FrontCameraPresenceCard(
                         Icon(
                             imageVector = Icons.Default.CameraFront,
                             contentDescription = null,
-                            tint = if (isPresenceEnabled) DemoSafeGreen else CobaltPrimary,
+                            tint = if (isPresenceEnabled) scheme.secondary else scheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
@@ -290,7 +287,7 @@ fun FrontCameraPresenceCard(
                         },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isPresenceEnabled && hasPermission) DemoSafeGreen else TextSecondary
+                        color = if (isPresenceEnabled && hasPermission) scheme.secondary else scheme.onSurfaceVariant
                     )
                 }
 
@@ -327,8 +324,8 @@ fun FrontCameraPresenceCard(
                     },
                     enabled = isPresenceEnabled && hasPermission && !isCapturing && agentStatus != AgentStatus.PROCESSING,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CobaltPrimary,
-                        contentColor = Color.White
+                        containerColor = scheme.primary,
+                        contentColor = scheme.onPrimary
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -337,7 +334,7 @@ fun FrontCameraPresenceCard(
                 ) {
                     if (isCapturing) {
                         CircularProgressIndicator(
-                            color = Color.White,
+                            color = scheme.onPrimary,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(16.dp)
                         )

@@ -117,6 +117,42 @@
                 android:value="User-triggered visual dashboard overlay with live agent orb, sub-agent graph, and safety kill-switch." />
         </service>
 
+        <receiver
+            android:name=".core.service.ScheduledBriefingReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.ACTION_SCHEDULED_MORNING_BRIEFING" />
+                <action android:name="com.example.ACTION_SCHEDULED_EVENING_CHECK" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".core.service.HelpMeBroWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_title_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/help_me_bro_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".core.service.WidgetActionReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".core.service.HelpMeBroQuickTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/quick_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
     </application>
 
 </manifest>

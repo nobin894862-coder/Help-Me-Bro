@@ -263,21 +263,26 @@ fun RoutineAndConfidenceCard(
         AddCustomRoutineDialog(
             isEn = isEn,
             onDismiss = { showAddDialog = false },
-            onSave = { title, trigger, cmd ->
-                val added = RoutineMacroManager.addCustomMacro(
+            onSave = { title, trigger, steps ->
+                val added = RoutineMacroManager.addCustomChainMacro(
                     context = context,
                     title = title,
                     triggerPhrase = trigger,
-                    commandSequence = cmd
+                    rawSteps = steps
                 )
                 if (added != null) {
                     showAddDialog = false
                     onShowMessage(
-                        if (isEn) "Saved shortcut: ${added.titleEn}" else "নতুন শর্টকাট সেভ হয়েছে: ${added.titleBn}"
+                        if (isEn) {
+                            "Saved ${added.resolvedSteps().size}-step shortcut: ${added.titleEn}"
+                        } else {
+                            "${added.resolvedSteps().size} ধাপের শর্টকাট সেভ হয়েছে: ${added.titleBn}"
+                        }
                     )
                 } else {
                     onShowMessage(
-                        if (isEn) "Please fill in all 3 fields." else "দয়া করে তিনটি ঘরই পূরণ করুন।"
+                        if (isEn) "Please fill in name, trigger & at least 1 step."
+                        else "দয়া করে নাম, নির্দেশ শব্দ ও কমপক্ষে ১টি ধাপ পূরণ করুন।"
                     )
                 }
             }
@@ -305,8 +310,9 @@ private fun CustomMacroRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                val stepCount = macro.resolvedSteps().size
                 Text(
-                    text = macro.titleBn,
+                    text = if (stepCount > 1) "${macro.titleBn} ($stepCount)" else macro.titleBn,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -431,18 +437,18 @@ private fun ConfidenceReportRow(
 private fun AddCustomRoutineDialog(
     isEn: Boolean,
     onDismiss: () -> Unit,
-    onSave: (title: String, trigger: String, command: String) -> Unit
+    onSave: (title: String, trigger: String, steps: List<String>) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var trigger by remember { mutableStateOf("") }
-    var command by remember { mutableStateOf("") }
+    var steps by remember { mutableStateOf(listOf("")) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Text(
-                text = if (isEn) "New Voice Shortcut" else "নতুন ভয়েস শর্টকাট যোগ করুন",
+                text = if (isEn) "New Chain Voice Shortcut" else "নতুন চেইন ভয়েস শর্টকাট",
                 fontWeight = FontWeight.Bold
             )
         },
@@ -450,9 +456,9 @@ private fun AddCustomRoutineDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (isEn) {
-                        "Saved securely in encrypted device storage. Phone numbers and secrets are automatically masked."
+                        "Chain 1–5 ordered commands. Saved encrypted on device with secret redaction."
                     } else {
-                        "এটি এনক্রিপ্টেড লোকাল স্টোরেজে নিরাপদে থাকবে। ফোন নম্বর বা গোপন তথ্য স্বয়ংক্রিয়ভাবে গোপন করা হয়।"
+                        "একসাথে ১–৫টি ধাপ জুড়ে দিন। এনক্রিপ্টেড লোকাল স্টোরেজে নিরাপদে থাকবে।"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -461,7 +467,7 @@ private fun AddCustomRoutineDialog(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text(if (isEn) "Shortcut Name" else "শর্টকাটের নাম") },
-                    placeholder = { Text(if (isEn) "e.g. Facebook Feed" else "যেমন: ফেসবুক ফিড") },
+                    placeholder = { Text(if (isEn) "e.g. Morning Flow" else "যেমন: সকালের কাজ") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -471,31 +477,71 @@ private fun AddCustomRoutineDialog(
                     value = trigger,
                     onValueChange = { trigger = it },
                     label = { Text(if (isEn) "Voice Trigger Phrase" else "মুখের নির্দেশ শব্দ") },
-                    placeholder = { Text(if (isEn) "e.g. open feed" else "যেমন: ফিড দেখাও") },
+                    placeholder = { Text(if (isEn) "e.g. start my morning" else "যেমন: ফিড দেখাও") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("routine_trigger_input")
                 )
-                OutlinedTextField(
-                    value = command,
-                    onValueChange = { command = it },
-                    label = { Text(if (isEn) "Command to Run" else "যে কাজটি করবে") },
-                    placeholder = {
-                        Text(if (isEn) "e.g. Open Facebook and scroll down" else "যেমন: ফেসবুক ওপেন করে নিচে স্ক্রল করো")
-                    },
-                    minLines = 2,
-                    maxLines = 3,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("routine_command_input")
-                )
+                steps.forEachIndexed { idx, value ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = value,
+                            onValueChange = { next ->
+                                steps = steps.toMutableList().also { it[idx] = next }
+                            },
+                            label = {
+                                Text(if (isEn) "Step ${idx + 1}" else "ধাপ ${idx + 1}")
+                            },
+                            placeholder = {
+                                Text(
+                                    if (isEn) "e.g. Open Facebook" else "যেমন: ফেসবুক ওপেন করো"
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("routine_command_input_$idx")
+                        )
+                        if (steps.size > 1) {
+                            IconButton(
+                                onClick = {
+                                    steps = steps.toMutableList().also { it.removeAt(idx) }
+                                },
+                                modifier = Modifier.testTag("routine_remove_step_$idx")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = if (isEn) "Remove step" else "ধাপ মুছুন",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+                if (steps.size < 5) {
+                    TextButton(
+                        onClick = { steps = steps + "" },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("routine_add_step_btn")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isEn) "Add Step (${steps.size}/5)" else "আরও ধাপ যোগ করুন (${steps.size}/5)")
+                    }
+                }
             }
         },
         confirmButton = {
+            val validSteps = steps.map { it.trim() }.filter { it.isNotBlank() }
             Button(
-                onClick = { onSave(title, trigger, command) },
-                enabled = title.isNotBlank() && trigger.isNotBlank() && command.isNotBlank(),
+                onClick = { onSave(title, trigger, validSteps) },
+                enabled = title.isNotBlank() && trigger.isNotBlank() && validSteps.isNotEmpty(),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("routine_save_btn")

@@ -77,6 +77,10 @@ object OverlayAgentHub {
     var activeInspectionJob: Job? = null
         private set
 
+    @Volatile
+    var activeMacroJob: Job? = null
+        private set
+
     private val _agentStatus = MutableStateFlow(AgentStatus.IDLE)
     val agentStatus: StateFlow<AgentStatus> = _agentStatus.asStateFlow()
 
@@ -121,6 +125,9 @@ object OverlayAgentHub {
 
     private val _liveStepProgress = MutableStateFlow<LiveStepProgress?>(null)
     val liveStepProgress: StateFlow<LiveStepProgress?> = _liveStepProgress.asStateFlow()
+
+    private val _voiceAmplitude = MutableStateFlow(0f)
+    val voiceAmplitude: StateFlow<Float> = _voiceAmplitude.asStateFlow()
 
     private val _subAgents = MutableStateFlow(defaultSubAgents(AgentStatus.IDLE))
     val subAgents: StateFlow<List<SubAgentNode>> = _subAgents.asStateFlow()
@@ -201,6 +208,10 @@ object OverlayAgentHub {
         _liveStepProgress.value = null
     }
 
+    fun setVoiceAmplitude(value: Float) {
+        _voiceAmplitude.value = value.coerceIn(0f, 1f)
+    }
+
     fun ensureActiveScope(): CoroutineScope {
         return subAgentScope
     }
@@ -221,6 +232,27 @@ object OverlayAgentHub {
         }
     }
 
+    fun registerActiveMacroJob(job: Job) {
+        val prevMacro = activeMacroJob
+        if (prevMacro != null && prevMacro !== job && prevMacro.isActive) {
+            prevMacro.cancel(CancellationException("Replaced by newer chain shortcut"))
+        }
+        val prevStep = activeInspectionJob
+        if (prevStep != null && prevStep !== job && prevStep.isActive) {
+            prevStep.cancel(CancellationException("Replaced by newer chain shortcut"))
+        }
+        activeMacroJob = job
+        activeInspectionJob = null
+        _isPausedByUser.value = false
+        _pauseReason.value = ""
+    }
+
+    fun clearActiveMacroJob(job: Job) {
+        if (activeMacroJob === job) {
+            activeMacroJob = null
+        }
+    }
+
     fun setOverlayExpanded(expanded: Boolean) {
         _isOverlayExpanded.value = expanded
         onSetOverlayExpanded?.invoke(expanded)
@@ -235,6 +267,7 @@ object OverlayAgentHub {
         _blockedPackageName.value = if (blocked) pkgName else ""
         if (blocked && !wasBlocked) {
             _detectedZones.value = emptyList()
+            com.example.core.agent.FollowUpContextMemory.clear()
             onUpdateZoneOverlayWindow?.invoke(emptyList(), false)
             updateSubAgent(
                 id = "screen_inspector",
@@ -268,6 +301,11 @@ object OverlayAgentHub {
     }
 
     fun interruptCurrentWork(reason: String, keepVoiceInputActive: Boolean = false) {
+        val macroJob = activeMacroJob
+        activeMacroJob = null
+        if (macroJob != null && macroJob.isActive) {
+            macroJob.cancel(CancellationException(reason))
+        }
         val job = activeInspectionJob
         activeInspectionJob = null
         if (job != null && job.isActive) {
@@ -281,6 +319,7 @@ object OverlayAgentHub {
         _pauseReason.value = safeReason
         _isListeningForCorrection.value = keepVoiceInputActive
         _liveStepProgress.value = null
+        _voiceAmplitude.value = 0f
         _agentStatus.value = nextStatus
 
         updateSubAgent(
@@ -365,6 +404,11 @@ object OverlayAgentHub {
      */
     fun stopAllOperations(context: Context) {
         try {
+            activeMacroJob?.cancel(CancellationException("Stopped by Emergency Kill-Switch"))
+        } catch (_: Exception) {
+        }
+        activeMacroJob = null
+        try {
             activeInspectionJob?.cancel(CancellationException("Stopped by Emergency Kill-Switch"))
         } catch (_: Exception) {
         }
@@ -380,7 +424,9 @@ object OverlayAgentHub {
 
         _latestFinding.value = null
         _liveStepProgress.value = null
+        _voiceAmplitude.value = 0f
         _detectedZones.value = emptyList()
+        com.example.core.agent.FollowUpContextMemory.clear()
         onUpdateZoneOverlayWindow?.invoke(emptyList(), false)
         _isOverlayExpanded.value = false
         _isSensitiveAppBlocked.value = false
@@ -402,6 +448,8 @@ object OverlayAgentHub {
     }
 
     fun resetForNewSession() {
+        activeMacroJob?.cancel()
+        activeMacroJob = null
         activeInspectionJob?.cancel()
         activeInspectionJob = null
         _isPausedByUser.value = false
@@ -409,7 +457,9 @@ object OverlayAgentHub {
         _isListeningForCorrection.value = false
         _latestFinding.value = null
         _liveStepProgress.value = null
+        _voiceAmplitude.value = 0f
         _detectedZones.value = emptyList()
+        com.example.core.agent.FollowUpContextMemory.clear()
         onUpdateZoneOverlayWindow?.invoke(emptyList(), false)
         _isOverlayExpanded.value = false
         _isSensitiveAppBlocked.value = false

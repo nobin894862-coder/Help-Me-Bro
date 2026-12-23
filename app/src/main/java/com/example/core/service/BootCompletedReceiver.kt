@@ -11,10 +11,11 @@ import android.content.Intent
 class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
+            ScheduledBriefingScheduler.syncSchedules(context)
             AgentForegroundService.sendHeartbeatNotification(
                 context = context,
                 title = "Help Me Bro — ফোন রিস্টার্ট হয়েছে",
-                message = "নিরাপত্তার জন্য এজেন্ট বন্ধ আছে। ডেমো মোড নিশ্চিত করে অ্যাপ খুলে আবার চালু করুন।"
+                message = "নিরাপত্তার জন্য এজেন্ট বন্ধ আছে। নির্ধারিত ব্রিফিং রিমাইন্ডার সচল রাখা হয়েছে।"
             )
         }
     }

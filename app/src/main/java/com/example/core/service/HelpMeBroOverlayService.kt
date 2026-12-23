@@ -515,7 +515,7 @@ class HelpMeBroOverlayService : Service() {
             val intent = Intent(context, HelpMeBroOverlayService::class.java).apply {
                 action = ACTION_HIDE_OVERLAY
             }
-            context.startService(intent)
+            runCatching { context.startService(intent) }
         }
 
         fun triggerSafetyStop(context: Context) {

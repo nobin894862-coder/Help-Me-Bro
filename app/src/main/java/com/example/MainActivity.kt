@@ -135,8 +135,11 @@ class MainActivity : ComponentActivity() {
         AppSecurityManager.init(this)
         com.example.core.safety.ApiKeySecureVault.init(this)
         EncryptedRuleCache.init(this)
+        com.example.core.preferences.UserExperiencePrefs.init(this)
         com.example.core.agent.RoutineMacroManager.init(this)
         com.example.core.agent.ActionConfidenceTracker.init(this)
+        com.example.core.agent.ScreenMemoryVault.init(this)
+        com.example.core.service.ScheduledBriefingScheduler.syncSchedules(this)
         IntelligentRetryExecutor.init(this)
         com.example.core.overlay.CollaborativeInspectionCoordinator.init(this)
         SystemIntegrityMonitor.startMonitoring(this)
@@ -161,6 +164,18 @@ class MainActivity : ComponentActivity() {
             )
         )
         setContent {
+            val activeTheme by com.example.core.preferences.UserExperiencePrefs.themeMode.collectAsStateWithLifecycle()
+            LaunchedEffect(activeTheme) {
+                val style = if (activeTheme == com.example.core.preferences.AppThemeMode.DARK) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
             HelpMeBroTheme {
                 HelpMeBroApp()
             }
@@ -684,6 +699,7 @@ fun HelpMeBroApp(
                             maskedApiKeyPreview = maskedApiKeyPreview,
                             onSaveGeminiApiKey = vm::saveGeminiApiKey,
                             onClearGeminiApiKey = vm::clearGeminiApiKey,
+                            onShowMessage = vm::showMessage,
                             modifier = Modifier.weight(1f)
                         )
                     } else {

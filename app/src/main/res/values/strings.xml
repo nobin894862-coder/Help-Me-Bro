@@ -19,4 +19,10 @@
     <string name="channel_heartbeat_name">ঘণ্টায় বেঁচে আছি অ্যালার্ট</string>
     <string name="channel_heartbeat_desc">প্রতি ঘণ্টায় এজেন্ট সচল থাকার ছোট নোটিফিকেশন ও নিরাপত্তা সতর্কতা</string>
     <string name="action_kill_switch">STOP (কিল-সুইচ)</string>
+    <string name="widget_title_label">Help Me Bro • কুইক কন্ট্রোল</string>
+    <string name="widget_action_scan">স্ক্যান</string>
+    <string name="widget_action_briefing">ব্রিফিং</string>
+    <string name="widget_action_overlay">ওভারলে</string>
+    <string name="widget_action_stop">STOP</string>
+    <string name="quick_tile_label">Help Me Bro</string>
 </resources>

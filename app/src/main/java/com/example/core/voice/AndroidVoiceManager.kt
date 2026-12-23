@@ -58,6 +58,10 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
     private val _uiState = MutableStateFlow(VoiceUiState())
     val uiState: StateFlow<VoiceUiState> = _uiState.asStateFlow()
 
+    private val _voiceAmplitude = MutableStateFlow(0f)
+    val voiceAmplitude: StateFlow<Float> = _voiceAmplitude.asStateFlow()
+
+    private var onAmplitudeChanged: ((Float) -> Unit)? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
     private var onBargeInSpeechDetected: (() -> Unit)? = null
@@ -171,9 +175,20 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
             speechRecognizer?.stopListening()
         } catch (_: Exception) {
         }
+        publishAmplitude(0f)
         if (_uiState.value.status == VoiceStatus.LISTENING) {
             _uiState.value = _uiState.value.copy(status = VoiceStatus.IDLE, partialTranscript = "")
         }
+    }
+
+    fun setOnAmplitudeChangedListener(listener: ((Float) -> Unit)?) {
+        onAmplitudeChanged = listener
+    }
+
+    private fun publishAmplitude(value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        _voiceAmplitude.value = clamped
+        onAmplitudeChanged?.invoke(clamped)
     }
 
     fun startBargeInListening(
@@ -252,6 +267,9 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
         }
 
         override fun onRmsChanged(rmsdB: Float) {
+            // Normalize typical Android SpeechRecognizer RMS (-2..12 dB) into 0..1 for reactive orb waveform
+            val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+            publishAmplitude(normalized)
             // Live Barge-In onset check during TTS playback (ignores first 650ms echo window)
             if (
                 autoBargeInEnabled &&
@@ -266,12 +284,14 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
         override fun onBufferReceived(buffer: ByteArray?) = Unit
 
         override fun onEndOfSpeech() {
+            publishAmplitude(0f)
             if (_uiState.value.status == VoiceStatus.LISTENING) {
                 _uiState.value = _uiState.value.copy(status = VoiceStatus.IDLE)
             }
         }
 
         override fun onError(error: Int) {
+            publishAmplitude(0f)
             val msg = when (error) {
                 SpeechRecognizer.ERROR_AUDIO -> "অডিও ইনপুট পাওয়া যায়নি।"
                 SpeechRecognizer.ERROR_NO_MATCH -> "কথা স্পষ্ট বোঝা যায়নি — আবার চেষ্টা করুন।"
@@ -290,6 +310,7 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
         }
 
         override fun onResults(results: Bundle?) {
+            publishAmplitude(0f)
             val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
                 ?.trim()

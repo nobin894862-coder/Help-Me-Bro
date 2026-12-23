@@ -77,8 +77,10 @@ import com.example.core.ai.HelpMeBroWakeWordDetector
 import com.example.core.ai.WakeWordStateHolder
 import com.example.core.voice.VoiceUiState
 import com.example.data.local.AgentSettingsEntity
+import com.example.ui.components.AppearanceAndScheduleCard
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.WeeklyAnalyticsAndBackupCard
 import com.example.ui.theme.LocalAppStrings
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -108,6 +110,7 @@ fun SettingsSafetyScreen(
     maskedApiKeyPreview: String = "",
     onSaveGeminiApiKey: (String) -> Unit = {},
     onClearGeminiApiKey: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -180,6 +183,20 @@ fun SettingsSafetyScreen(
                     }
                 }
             }
+        }
+
+        // 0.2 Appearance (Light / Dark AMOLED), Voice Persona, Haptics & Scheduled Briefings
+        item {
+            AppearanceAndScheduleCard(
+                onShowMessage = onShowMessage
+            )
+        }
+
+        // 0.3 7-Day Analytics Charts & Password-Locked Encrypted Backup
+        item {
+            WeeklyAnalyticsAndBackupCard(
+                onShowMessage = onShowMessage
+            )
         }
 
         // 0.5 Gemini API Key Secure Settings (Direct Fallback when Firebase is unconfigured)
@@ -579,8 +596,8 @@ fun SettingsSafetyScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("দৈনিক রিপোর্ট রিমাইন্ডার (রাত ৯টা)", style = MaterialTheme.typography.titleSmall)
-                        Text("প্রতিদিন রাতে বাংলা সারাংশ দেখার নোটিফিকেশন", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("ডেমো ট্রেডিং রিপোর্ট রিমাইন্ডার (রাত ৯টা)", style = MaterialTheme.typography.titleSmall)
+                        Text("প্রতিদিন রাতে আলাদা ডেমো লগ সারাংশের নোটিফিকেশন", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = dailyReminderEnabled, onCheckedChange = onSetDailyReminder)
                 }
