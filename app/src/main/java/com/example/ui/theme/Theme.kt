@@ -5,7 +5,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.ai.WakeWordStateHolder
 
 private val HelpMeBroColorScheme = darkColorScheme(
     primary = NeonCyan,
@@ -47,14 +51,20 @@ val HelpMeBroShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp)
 )
 
+
 @Composable
 fun HelpMeBroTheme(
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = HelpMeBroColorScheme,
-        typography = AppTypography,
-        shapes = HelpMeBroShapes,
-        content = content
-    )
+    val wakeState by WakeWordStateHolder.uiState.collectAsStateWithLifecycle()
+    val appStrings = appStringsFor(wakeState.selectedLanguage)
+
+    CompositionLocalProvider(LocalAppStrings provides appStrings) {
+        MaterialTheme(
+            colorScheme = HelpMeBroColorScheme,
+            typography = AppTypography,
+            shapes = HelpMeBroShapes,
+            content = content
+        )
+    }
 }

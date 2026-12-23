@@ -70,6 +70,8 @@ import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TestNotebookCard
 import com.example.ui.components.tierColors
+import com.example.ui.theme.LocalAppStrings
+import com.example.core.ai.AgentLanguage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -129,6 +131,8 @@ fun MessageGuardScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val strings = LocalAppStrings.current
+                    val isEn = strings.language == AgentLanguage.ENGLISH
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -136,21 +140,25 @@ fun MessageGuardScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "মেসেজ গার্ড (Message Guard)",
+                                text = strings.guardScreenTitle,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "১০০% অন-ডিভাইস যাচাই — গোপন মেসেজ কখনো বাইরে যায় না।",
+                                text = if (isEn) {
+                                    "100% on-device triage — private messages never leave your device."
+                                } else {
+                                    "১০০% অন-ডিভাইস যাচাই — গোপন মেসেজ কখনো বাইরে যায় না।"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         StatusPill(
                             text = when {
-                                config.isAssistantKilled -> "বন্ধ"
-                                config.readOnlyMode -> "শুধু পড়া"
-                                else -> "সক্রিয়"
+                                config.isAssistantKilled -> if (isEn) "STOPPED" else "বন্ধ"
+                                config.readOnlyMode -> if (isEn) "READ-ONLY" else "শুধু পড়া"
+                                else -> if (isEn) "ACTIVE" else "সক্রিয়"
                             },
                             color = when {
                                 config.isAssistantKilled -> MaterialTheme.colorScheme.error
@@ -166,10 +174,10 @@ fun MessageGuardScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        MetricBox("লাল", "$redCount", MaterialTheme.colorScheme.error, Modifier.weight(1f))
-                        MetricBox("হলুদ", "$yellowCount", MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
-                        MetricBox("সবুজ", "$greenCount", MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
-                        MetricBox("ইনজেকশন", "$injectionCount", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                        MetricBox(if (isEn) "RED" else "লাল", "$redCount", MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                        MetricBox(if (isEn) "YELLOW" else "হলুদ", "$yellowCount", MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                        MetricBox(if (isEn) "GREEN" else "সবুজ", "$greenCount", MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                        MetricBox(if (isEn) "INJECTION" else "ইনজেকশন", "$injectionCount", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                     }
 
                     if (config.isAssistantKilled) {
@@ -182,7 +190,7 @@ fun MessageGuardScreen(
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("ফোন অ্যাসিস্ট্যান্ট আবার চালু করুন")
+                            Text(if (isEn) "Resume Phone Assistant" else "ফোন অ্যাসিস্ট্যান্ট আবার চালু করুন")
                         }
                     } else {
                         Button(
@@ -198,7 +206,7 @@ fun MessageGuardScreen(
                         ) {
                             Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("STOP — ট্রেডিং ও গার্ড সব বন্ধ করুন")
+                            Text(strings.stopAllButton)
                         }
                     }
                 }

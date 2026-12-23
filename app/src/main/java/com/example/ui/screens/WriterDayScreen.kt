@@ -72,6 +72,8 @@ import com.example.ui.FacebookPostConfirmationGate
 import com.example.ui.PostDraftUiState
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.LocalAppStrings
+import com.example.core.ai.AgentLanguage
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,6 +120,9 @@ fun WriterDayScreen(
         if (uri != null) onPickImage(uri)
     }
 
+    val strings = LocalAppStrings.current
+    val isEn = strings.language == AgentLanguage.ENGLISH
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -132,7 +137,11 @@ fun WriterDayScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "গোপনীয়তা তথ্য: আপনি 'খসড়া তৈরি করুন' চাপলে কেবল পোস্টের বিষয়, প্ল্যাটফর্ম ও আপনার বাছাই করা ছবি Firebase AI Logic-এর মাধ্যমে Gemini-তে পাঠানো হয়। আপনার কোনো ব্যক্তিগত চ্যাট বা OTP এখানে পাঠানো হয় না।",
+                    text = if (isEn) {
+                        "Privacy: Only your topic, platform, and selected photo are sent to Gemini via Firebase AI Logic when you tap Generate Drafts. Private chats and OTPs are never sent."
+                    } else {
+                        "গোপনীয়তা তথ্য: আপনি 'খসড়া তৈরি করুন' চাপলে কেবল পোস্টের বিষয়, প্ল্যাটফর্ম ও আপনার বাছাই করা ছবি Firebase AI Logic-এর মাধ্যমে Gemini-তে পাঠানো হয়। আপনার কোনো ব্যক্তিগত চ্যাট বা OTP এখানে পাঠানো হয় না।"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(12.dp)
@@ -143,11 +152,15 @@ fun WriterDayScreen(
         // 2. Content Writer: Facebook & Instagram Flow
         item {
             SectionCard(
-                title = "কনটেন্ট রাইটার (ফেসবুক ও ইনস্টাগ্রাম)",
+                title = strings.writerScreenTitle,
                 icon = Icons.Default.EditNote
             ) {
                 Text(
-                    text = "প্ল্যাটফর্ম বেছে নিন, বিষয় লিখুন ও ছবি যোগ করুন। AI ৩টি ভিন্ন কোণের সৎ খসড়া বানাবে; '${FacebookPostConfirmationGate.REQUIRED_PHRASE}' ছাড়া কিছু পোস্ট হবে না।",
+                    text = if (isEn) {
+                        "Choose a platform, write a topic, and attach a photo. AI writes 3 honest drafts; nothing posts without '${FacebookPostConfirmationGate.REQUIRED_PHRASE}'."
+                    } else {
+                        "প্ল্যাটফর্ম বেছে নিন, বিষয় লিখুন ও ছবি যোগ করুন। AI ৩টি ভিন্ন কোণের সৎ খসড়া বানাবে; '${FacebookPostConfirmationGate.REQUIRED_PHRASE}' ছাড়া কিছু পোস্ট হবে না।"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

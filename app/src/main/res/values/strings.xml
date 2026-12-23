@@ -9,6 +9,7 @@
     <string name="tab_guard">গার্ড</string>
     <string name="tab_writer">রাইটার</string>
     <string name="tab_more">লগ/সেটিংস</string>
+    <string name="tab_wake">ওয়েক (ধাপ ১)</string>
     <string name="tab_logs">লগ ও রিপোর্ট</string>
     <string name="tab_settings">সেটিংস ও সেফটি</string>
     <string name="tab_vault">সিকিউরিটি ভল্ট</string>

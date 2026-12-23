@@ -61,13 +61,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.Language
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.agent.ModuleStatus
 import com.example.core.agent.SubAgentInfo
+import com.example.core.ai.AgentLanguage
 import com.example.core.ai.HelpMeBroWakeWordDetector
+import com.example.core.ai.WakeWordStateHolder
 import com.example.core.voice.VoiceUiState
 import com.example.data.local.AgentSettingsEntity
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.LocalAppStrings
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -94,6 +99,9 @@ fun SettingsSafetyScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val isEn = strings.language == AgentLanguage.ENGLISH
+    val wakeState by WakeWordStateHolder.uiState.collectAsStateWithLifecycle()
     val pm = remember { context.getSystemService(android.content.Context.POWER_SERVICE) as PowerManager }
     val ignoringBattery = remember {
         pm.isIgnoringBatteryOptimizations(context.packageName)
@@ -130,10 +138,42 @@ fun SettingsSafetyScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. Full App Language Switcher (Bangla / English)
+        item {
+            SectionCard(
+                title = strings.appLanguageTitle,
+                icon = Icons.Default.Language
+            ) {
+                Text(
+                    text = strings.appLanguageSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AgentLanguage.entries.forEach { lang ->
+                        FilterChip(
+                            selected = wakeState.selectedLanguage == lang,
+                            onClick = {
+                                WakeWordStateHolder.setLanguage(context, lang)
+                                onSetVoiceLanguage(if (lang == AgentLanguage.ENGLISH) "en-US" else "bn-BD")
+                            },
+                            label = { Text(lang.displayLabel) },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_lang_${lang.code}_chip")
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. Reliability & Permissions Setup
         item {
             SectionCard(
-                title = "সিস্টেম পারমিশন ও ২৪ ঘণ্টা নির্ভরযোগ্যতা",
+                title = if (isEn) "System Permissions & 24h Reliability" else "সিস্টেম পারমিশন ও ২৪ ঘণ্টা নির্ভরযোগ্যতা",
                 icon = Icons.Default.SettingsAccessibility
             ) {
                 PermissionRow(
@@ -448,7 +488,7 @@ fun SettingsSafetyScreen(
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("সংরক্ষণ করুন")
+                        Text(strings.saveLabel)
                     }
 
                     OutlinedButton(
@@ -518,7 +558,7 @@ fun SettingsSafetyScreen(
         // 5. Advanced Sub-Agents Quick Launch
         item {
             SectionCard(
-                title = "প্রিমিয়াম সাব-এজেন্ট কমান্ড সেন্টার",
+                title = strings.settingsScreenTitle,
                 icon = Icons.Default.AutoAwesome
             ) {
                 Text(

@@ -116,6 +116,8 @@ import com.example.ui.components.CertaintyBadge
 import com.example.ui.components.MetricBox
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.LocalAppStrings
+import com.example.core.ai.AgentLanguage
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -217,6 +219,7 @@ fun DashboardScreen(
 
         // 2. Primary Controls: Start Monitor + GIANT Kill-Switch
         item {
+            val strings = LocalAppStrings.current
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -236,7 +239,7 @@ fun DashboardScreen(
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (orchState.runState == AgentRunState.RUNNING) "চলছে" else "চালু করুন",
+                        text = if (orchState.runState == AgentRunState.RUNNING) strings.runningNow else strings.startNow,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -257,11 +260,11 @@ fun DashboardScreen(
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Icon(Icons.Default.StopCircle, contentDescription = "কিল-সুইচ")
+                    Icon(Icons.Default.StopCircle, contentDescription = strings.emergencyStopLabel)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "STOP কিল-সুইচ",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = strings.stopAllButton,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1190,17 +1193,31 @@ private fun AgentHeroCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
+                    val strings = LocalAppStrings.current
+                    val isEn = strings.language == AgentLanguage.ENGLISH
                     StatusPill(
-                        text = if (orchState.isDemoVerified) "ডেমো নিশ্চিত ✓" else "ডেমো যাচাই বাকি",
+                        text = if (orchState.isDemoVerified) {
+                            if (isEn) "Demo Verified ✓" else "ডেমো নিশ্চিত ✓"
+                        } else {
+                            if (isEn) "Verify Demo" else "ডেমো যাচাই বাকি"
+                        },
                         color = if (orchState.isDemoVerified) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
                         containerColor = if (orchState.isDemoVerified) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer
                     )
                 }
 
+                val strings = LocalAppStrings.current
+                val isEn = strings.language == AgentLanguage.ENGLISH
                 Text(
-                    text = orchState.runState.labelBn,
+                    text = if (isEn) orchState.runState.name else orchState.runState.labelBn,
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
+                )
+
+                Text(
+                    text = strings.heroSubtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
 
                 Row(
@@ -1223,7 +1240,11 @@ private fun AgentHeroCard(
                 )
 
                 Text(
-                    text = "সম্বোধন: ${settings.wakeWordSalutation} • অ্যাক্সেসিবিলিটি: ${if (isAccessibilityConnected) "চালু" else "বন্ধ"} • ৩/৩ মডিউল সক্রিয়",
+                    text = if (isEn) {
+                        "Salutation: ${settings.wakeWordSalutation} • Accessibility: ${if (isAccessibilityConnected) "ON" else "OFF"} • 3/3 Modules Ready"
+                    } else {
+                        "সম্বোধন: ${settings.wakeWordSalutation} • অ্যাক্সেসিবিলিটি: ${if (isAccessibilityConnected) "চালু" else "বন্ধ"} • ৩/৩ মডিউল সক্রিয়"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                 )

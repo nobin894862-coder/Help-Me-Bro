@@ -73,6 +73,8 @@ import com.example.ui.components.MetricBox
 import com.example.ui.components.PulsingCockpitBeacon
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.LocalAppStrings
+import com.example.core.ai.AgentLanguage
 
 @Composable
 fun SecurityVaultScreen(
@@ -150,34 +152,40 @@ fun SecurityVaultScreen(
                                 active = true,
                                 sizeDp = 12
                             )
+                            val strings = LocalAppStrings.current
+                            val isEn = strings.language == AgentLanguage.ENGLISH
                             Column {
                                 Text(
-                                    text = "সিকিউরিটি গার্ড ও ভল্ট",
+                                    text = strings.vaultScreenTitle,
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "ডিভাইস সুরক্ষা ও ব্যক্তিগত থিম কাস্টমাইজেশন",
+                                    text = if (isEn) "Device security & custom cockpit theme" else "ডিভাইস সুরক্ষা ও ব্যক্তিগত থিম কাস্টমাইজেশন",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
+                        val strings = LocalAppStrings.current
+                        val isEn = strings.language == AgentLanguage.ENGLISH
                         StatusPill(
-                            text = "$healthScore% সুরক্ষিত",
+                            text = if (isEn) "$healthScore% Secure" else "$healthScore% সুরক্ষিত",
                             color = if (healthScore >= 80) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
                             containerColor = if (healthScore >= 80) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
                             leadingDot = false
                         )
                     }
 
+                    val strings = LocalAppStrings.current
+                    val isEn = strings.language == AgentLanguage.ENGLISH
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        MetricBox("মাস্টার পিন", if (isPinSet) "সক্রিয়" else "বন্ধ", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                        MetricBox("স্টিলথ মোড", if (securityConfig.flagSecureAntiSnoop) "চালু" else "বন্ধ", MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
-                        MetricBox("মালিক প্রোফাইল", if (ownerProfile.isLinked) "যুক্ত" else "ফাঁকা", MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                        MetricBox(if (isEn) "Master PIN" else "মাস্টার পিন", if (isPinSet) (if (isEn) "ON" else "সক্রিয়") else (if (isEn) "OFF" else "বন্ধ"), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                        MetricBox(if (isEn) "Stealth" else "স্টিলথ মোড", if (securityConfig.flagSecureAntiSnoop) (if (isEn) "ON" else "চালু") else (if (isEn) "OFF" else "বন্ধ"), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                        MetricBox(if (isEn) "Owner" else "মালিক প্রোফাইল", if (ownerProfile.isLinked) (if (isEn) "Linked" else "যুক্ত") else (if (isEn) "Empty" else "ফাঁকা"), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
                     }
 
                     Button(
@@ -193,7 +201,7 @@ fun SecurityVaultScreen(
                     ) {
                         Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("তাৎক্ষণিক অ্যাপ লক করুন (Instant Lock)")
+                        Text(if (isEn) "Instant Lock App" else "তাৎক্ষণিক অ্যাপ লক করুন (Instant Lock)")
                     }
                 }
             }

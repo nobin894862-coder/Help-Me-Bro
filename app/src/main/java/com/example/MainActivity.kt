@@ -24,10 +24,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -78,20 +80,27 @@ import com.example.ui.screens.ExpenseTrackerScreen
 import com.example.ui.screens.VoiceMemoScreen
 import com.example.ui.screens.SocialEngagementScreen
 import com.example.ui.screens.NumberIntelligenceScreen
+import com.example.ui.screens.Step1WakeWordScreen
+import com.example.core.overlay.AgentStatus
+import com.example.core.overlay.OverlayAgentHub
+import com.example.core.service.HelpMeBroOverlayService
+import com.example.core.service.WakeWordForegroundService
 import com.example.ui.theme.HelpMeBroTheme
+import com.example.ui.theme.LocalAppStrings
 
 private data class AppTab(
-    val titleRes: Int,
+    val labelSelector: (com.example.ui.theme.AppStrings) -> String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String
 )
 
 private val appTabs = listOf(
-    AppTab(R.string.tab_trade, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "tab_trade"),
-    AppTab(R.string.tab_guard, Icons.Filled.Shield, Icons.Outlined.Shield, "tab_guard"),
-    AppTab(R.string.tab_writer, Icons.Filled.EditNote, Icons.Outlined.EditNote, "tab_writer"),
-    AppTab(R.string.tab_more, Icons.Filled.Analytics, Icons.Outlined.Analytics, "tab_more")
+    AppTab({ it.tabTrade }, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "tab_trade"),
+    AppTab({ it.tabWakeOverlay }, Icons.Filled.Mic, Icons.Outlined.Mic, "tab_wake"),
+    AppTab({ it.tabGuard }, Icons.Filled.Shield, Icons.Outlined.Shield, "tab_guard"),
+    AppTab({ it.tabWriter }, Icons.Filled.EditNote, Icons.Outlined.EditNote, "tab_writer"),
+    AppTab({ it.tabMore }, Icons.Filled.Analytics, Icons.Outlined.Analytics, "tab_more")
 )
 
 class MainActivity : ComponentActivity() {
@@ -102,6 +111,8 @@ class MainActivity : ComponentActivity() {
         AppSecurityManager.init(this)
         configureAppCheck(this, intent)
         AgentForegroundService.ensureNotificationChannels(this)
+        WakeWordForegroundService.ensureNotificationChannel(this)
+        HelpMeBroOverlayService.ensureNotificationChannel(this)
         updateFlagSecure(AppSecurityManager.securityConfig.value.flagSecureAntiSnoop)
 
         enableEdgeToEdge()
@@ -164,6 +175,7 @@ fun HelpMeBroApp(
     val failedAttempts by AppSecurityManager.failedAttempts.collectAsStateWithLifecycle()
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    val strings = LocalAppStrings.current
 
     LaunchedEffect(securityConfig.flagSecureAntiSnoop) {
         (context as? MainActivity)?.updateFlagSecure(securityConfig.flagSecureAntiSnoop)
@@ -181,15 +193,38 @@ fun HelpMeBroApp(
         eveningSummaryText = assistantVm.buildCombinedEveningSummary(summary)
     }
 
-    LaunchedEffect(orchState) {
+    LaunchedEffect(orchState, guardedMessages.size, listenerConnected, postDraftState) {
         com.example.core.service.FloatingCockpitController.currentPair.value = orchState.currentPair
         com.example.core.service.FloatingCockpitController.isDemoVerified.value = orchState.isDemoVerified
         com.example.core.service.FloatingCockpitController.agentRunStatus.value = orchState.runState.labelBn
+
+        OverlayAgentHub.updateSubAgent(
+            id = "trading_op",
+            status = when (orchState.runState) {
+                com.example.core.agent.AgentRunState.RUNNING -> AgentStatus.LISTENING
+                com.example.core.agent.AgentRunState.KILLED,
+                com.example.core.agent.AgentRunState.HALTED_SAFETY -> AgentStatus.CRITICAL
+                else -> AgentStatus.IDLE
+            },
+            activeTask = "${orchState.currentPair} • ${orchState.runState.labelBn}"
+        )
+        OverlayAgentHub.updateSubAgent(
+            id = "message_guard",
+            status = if (listenerConnected) AgentStatus.LISTENING else AgentStatus.IDLE,
+            activeTask = if (listenerConnected) "${guardedMessages.size} guarded msgs" else "Listener ready"
+        )
+        OverlayAgentHub.updateSubAgent(
+            id = "content_writer",
+            status = if (postDraftState is com.example.ui.PostDraftUiState.Loading) AgentStatus.PROCESSING else AgentStatus.IDLE,
+            activeTask = if (dailyTasks.isNotEmpty()) "${dailyTasks.count { it.isCompleted }}/${dailyTasks.size} tasks" else "Drafts ready"
+        )
     }
 
     val globalKillSwitch: () -> Unit = {
         vm.emergencyKillSwitch()
         assistantVm.killPhoneAssistant()
+        WakeWordForegroundService.stop(context)
+        OverlayAgentHub.stopAllOperations(context)
     }
 
     LaunchedEffect(Unit) {
@@ -288,7 +323,12 @@ fun HelpMeBroApp(
                     onShowMessage = vm::showMessage,
                     modifier = contentModifier
                 )
-                1 -> MessageGuardScreen(
+                1 -> Step1WakeWordScreen(
+                    onGlobalEmergencyStop = globalKillSwitch,
+                    onShowMessage = vm::showMessage,
+                    modifier = contentModifier
+                )
+                2 -> MessageGuardScreen(
                     config = assistantConfig,
                     listenerConnected = listenerConnected,
                     listenerEnabledInSystem = assistantVm.isListenerEnabledInSystem(),
@@ -312,7 +352,7 @@ fun HelpMeBroApp(
                     onRunCustomTest = assistantVm::runCustomTest,
                     modifier = contentModifier
                 )
-                2 -> WriterDayScreen(
+                3 -> WriterDayScreen(
                     config = assistantConfig,
                     pickedImageUri = pickedImageUri,
                     postDraftState = postDraftState,
@@ -349,7 +389,7 @@ fun HelpMeBroApp(
                                 selected = moreSubTab == 0,
                                 modifier = Modifier.testTag("more_subtab_logs")
                             ) {
-                                Text(stringResource(R.string.tab_logs))
+                                Text(strings.subTabLogs)
                             }
                             SegmentedButton(
                                 shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
@@ -357,7 +397,7 @@ fun HelpMeBroApp(
                                 selected = moreSubTab == 1,
                                 modifier = Modifier.testTag("more_subtab_settings")
                             ) {
-                                Text(stringResource(R.string.tab_settings))
+                                Text(strings.subTabSettings)
                             }
                             SegmentedButton(
                                 shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
@@ -365,7 +405,7 @@ fun HelpMeBroApp(
                                 selected = moreSubTab == 2,
                                 modifier = Modifier.testTag("more_subtab_vault")
                             ) {
-                                Text(stringResource(R.string.tab_vault))
+                                Text(strings.subTabVault)
                             }
                         }
                     }
@@ -454,16 +494,17 @@ fun HelpMeBroApp(
                     ) {
                         appTabs.forEachIndexed { index, tab ->
                             val selected = selectedTab == index
+                            val tabLabel = tab.labelSelector(strings)
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { selectedTab = index },
                                 icon = {
                                     Icon(
                                         if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.titleRes)
+                                        contentDescription = tabLabel
                                     )
                                 },
-                                label = { Text(stringResource(tab.titleRes)) },
+                                label = { Text(tabLabel) },
                                 modifier = Modifier.testTag(tab.testTag)
                             )
                         }
@@ -485,16 +526,17 @@ fun HelpMeBroApp(
                     ) {
                         appTabs.forEachIndexed { index, tab ->
                             val selected = selectedTab == index
+                            val tabLabel = tab.labelSelector(strings)
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { selectedTab = index },
                                 icon = {
                                     Icon(
                                         if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.titleRes)
+                                        contentDescription = tabLabel
                                     )
                                 },
-                                label = { Text(stringResource(tab.titleRes), maxLines = 1) },
+                                label = { Text(tabLabel, maxLines = 1) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
                                     selectedTextColor = MaterialTheme.colorScheme.primary,

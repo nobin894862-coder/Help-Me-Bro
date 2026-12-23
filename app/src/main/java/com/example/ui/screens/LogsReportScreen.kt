@@ -63,6 +63,8 @@ import com.example.ui.components.MetricBox
 import com.example.ui.components.PairComparisonBars
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.LocalAppStrings
+import com.example.core.ai.AgentLanguage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -115,6 +117,9 @@ fun LogsReportScreen(
         }
     }
 
+    val strings = LocalAppStrings.current
+    val isEn = strings.language == AgentLanguage.ENGLISH
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -123,11 +128,15 @@ fun LogsReportScreen(
         // 1. Daily Summary & Reliability Card
         item {
             SectionCard(
-                title = "দৈনিক সারাংশ ও পরিসংখ্যান",
+                title = strings.logsScreenTitle,
                 icon = Icons.Default.Analytics,
                 trailing = {
                     StatusPill(
-                        text = if (summary.isSampleReliable) "৩০০+ নির্ভরযোগ্য" else "নমুনা কম",
+                        text = if (summary.isSampleReliable) {
+                            if (isEn) "300+ Reliable" else "৩০০+ নির্ভরযোগ্য"
+                        } else {
+                            if (isEn) "Low Sample" else "নমুনা কম"
+                        },
                         color = if (summary.isSampleReliable) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
                         containerColor = if (summary.isSampleReliable) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer
                     )
