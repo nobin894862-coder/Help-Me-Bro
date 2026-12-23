@@ -62,7 +62,11 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
     private var textToSpeech: TextToSpeech? = null
     private var onBargeInSpeechDetected: (() -> Unit)? = null
     private var onBargeInResult: ((String) -> Unit)? = null
+    private var onTtsStartedCallback: (() -> Unit)? = null
     private var onTtsCompletedCallback: (() -> Unit)? = null
+    private var ttsStartedAtMs: Long = 0L
+    private var autoBargeInEnabled: Boolean = false
+    private var onAutoBargeInTriggered: (() -> Unit)? = null
 
     init {
         initTts()
@@ -75,7 +79,9 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
                     applyTtsLocale(_uiState.value.selectedLanguageTag)
                     textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
+                            ttsStartedAtMs = System.currentTimeMillis()
                             _uiState.value = _uiState.value.copy(status = VoiceStatus.SPEAKING)
+                            onTtsStartedCallback?.invoke()
                         }
 
                         override fun onDone(utteranceId: String?) {
@@ -179,8 +185,17 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
         startListening()
     }
 
+    fun setOnTtsStartedListener(listener: (() -> Unit)?) {
+        onTtsStartedCallback = listener
+    }
+
     fun setOnTtsCompletedListener(listener: (() -> Unit)?) {
         onTtsCompletedCallback = listener
+    }
+
+    fun configureAutoBargeIn(enabled: Boolean, onTriggered: (() -> Unit)?) {
+        autoBargeInEnabled = enabled
+        onAutoBargeInTriggered = onTriggered
     }
 
     fun speak(text: String, force: Boolean = false) {
@@ -236,7 +251,18 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
             onBargeInSpeechDetected?.invoke()
         }
 
-        override fun onRmsChanged(rmsdB: Float) = Unit
+        override fun onRmsChanged(rmsdB: Float) {
+            // Live Barge-In onset check during TTS playback (ignores first 650ms echo window)
+            if (
+                autoBargeInEnabled &&
+                _uiState.value.status == VoiceStatus.SPEAKING &&
+                System.currentTimeMillis() - ttsStartedAtMs > 650L &&
+                rmsdB >= 8.5f
+            ) {
+                stopSpeaking()
+                onAutoBargeInTriggered?.invoke()
+            }
+        }
         override fun onBufferReceived(buffer: ByteArray?) = Unit
 
         override fun onEndOfSpeech() {

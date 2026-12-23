@@ -363,7 +363,8 @@ class GeminiOperatorClient(
         val headline: String,
         val details: String,
         val spokenAnnouncement: String,
-        val confidenceLabel: String
+        val confidenceLabel: String,
+        val visualZones: List<com.example.core.agent.OverlayZoneMarker> = emptyList()
     )
 
     private val screenInspectionSchema by lazy {
@@ -380,8 +381,24 @@ class GeminiOperatorClient(
                 ),
                 "confidenceLabel" to com.google.firebase.ai.type.Schema.string(
                     description = "Either 'নিশ্চিত' or 'অনুমান' (or 'CERTAIN' / 'ASSUMPTION' in English)"
+                ),
+                "zones" to com.google.firebase.ai.type.Schema.array(
+                    description = "Optional visual zones in 0..1000 normalized screen coords",
+                    items = com.google.firebase.ai.type.Schema.obj(
+                        properties = mapOf(
+                            "label" to com.google.firebase.ai.type.Schema.string(description = "Short label max 16 chars"),
+                            "zoneType" to com.google.firebase.ai.type.Schema.string(
+                                description = "One of: BUTTON, INPUT, CHART_SUPPORT, CHART_RESISTANCE, MODAL"
+                            ),
+                            "left" to com.google.firebase.ai.type.Schema.integer(description = "0..1000"),
+                            "top" to com.google.firebase.ai.type.Schema.integer(description = "0..1000"),
+                            "right" to com.google.firebase.ai.type.Schema.integer(description = "0..1000"),
+                            "bottom" to com.google.firebase.ai.type.Schema.integer(description = "0..1000")
+                        )
+                    )
                 )
-            )
+            ),
+            optionalProperties = listOf("zones")
         )
     }
 
@@ -395,6 +412,26 @@ class GeminiOperatorClient(
                     .put("details", org.json.JSONObject().put("type", "string"))
                     .put("spokenAnnouncement", org.json.JSONObject().put("type", "string"))
                     .put("confidenceLabel", org.json.JSONObject().put("type", "string"))
+                    .put(
+                        "zones",
+                        org.json.JSONObject()
+                            .put("type", "array")
+                            .put(
+                                "items",
+                                org.json.JSONObject()
+                                    .put("type", "object")
+                                    .put(
+                                        "properties",
+                                        org.json.JSONObject()
+                                            .put("label", org.json.JSONObject().put("type", "string"))
+                                            .put("zoneType", org.json.JSONObject().put("type", "string"))
+                                            .put("left", org.json.JSONObject().put("type", "integer"))
+                                            .put("top", org.json.JSONObject().put("type", "integer"))
+                                            .put("right", org.json.JSONObject().put("type", "integer"))
+                                            .put("bottom", org.json.JSONObject().put("type", "integer"))
+                                    )
+                            )
+                    )
             )
             put(
                 "required",
@@ -413,7 +450,8 @@ class GeminiOperatorClient(
         screenshotBitmap: Bitmap?,
         correctionRules: List<String>,
         extraUserPrompt: String?,
-        language: AgentLanguage
+        language: AgentLanguage,
+        cameraBitmap: Bitmap? = null
     ): ScreenInspectionOutput {
         val langInstruction = if (language == AgentLanguage.ENGLISH) {
             "Respond in clear, concise English."
@@ -436,13 +474,21 @@ class GeminiOperatorClient(
             }
             appendLine("Visible UI texts (password fields redacted): $textPreview")
             appendLine(
-                if (screenshotBitmap != null) {
-                    "Analyze the attached live screenshot together with the UI text and correction rules."
-                } else {
-                    "Analyze based on the UI text and correction rules (no bitmap captured on this step)."
+                when {
+                    screenshotBitmap != null && cameraBitmap != null ->
+                        "Dual-stream mode: Image 1 is the active app screen, Image 2 is the live camera photo. Analyze both together and explain how they relate."
+                    cameraBitmap != null ->
+                        "Analyze the live camera photo carefully (screen capture skipped or shielded)."
+                    screenshotBitmap != null ->
+                        "Analyze the attached live screenshot together with the UI text and correction rules. Include up to 5 key zones (CHART_SUPPORT, CHART_RESISTANCE, BUTTON, INPUT, MODAL) with 0..1000 normalized bounds."
+                    else ->
+                        "Analyze based on the UI text and correction rules (no bitmap captured on this step)."
                 }
             )
         }
+
+        val primaryBitmap = screenshotBitmap ?: cameraBitmap
+        val extraBitmaps = if (screenshotBitmap != null && cameraBitmap != null) listOf(cameraBitmap) else emptyList()
 
         val userApiKey = savedUserApiKey()
         if (!canUseFirebase()) {
@@ -451,8 +497,9 @@ class GeminiOperatorClient(
                     apiKey = userApiKey,
                     systemPromptText = systemPromptText,
                     userPromptText = userPromptText,
-                    attachedBitmap = screenshotBitmap,
-                    jsonSchema = screenInspectionRestSchema
+                    attachedBitmap = primaryBitmap,
+                    jsonSchema = screenInspectionRestSchema,
+                    extraBitmaps = extraBitmaps
                 )
                 return parseScreenInspectionOutput(rawJson, language)
             }
@@ -483,19 +530,19 @@ class GeminiOperatorClient(
 
             val rawJson = try {
                 withTimeout(PRIMARY_TIMEOUT_MS) {
-                    streamInspectionModel(primaryJsonModel, screenshotBitmap, userPromptText)
+                    streamInspectionModel(primaryJsonModel, primaryBitmap, extraBitmaps, userPromptText)
                 }
             } catch (e: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
                 withTimeout(FALLBACK_TIMEOUT_MS) {
-                    streamInspectionModel(fallbackJsonModel, screenshotBitmap, userPromptText)
+                    streamInspectionModel(fallbackJsonModel, primaryBitmap, extraBitmaps, userPromptText)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (!isTransientAiFailure(e)) throw e
                 withTimeout(FALLBACK_TIMEOUT_MS) {
-                    streamInspectionModel(fallbackJsonModel, screenshotBitmap, userPromptText)
+                    streamInspectionModel(fallbackJsonModel, primaryBitmap, extraBitmaps, userPromptText)
                 }
             }
             parseScreenInspectionOutput(rawJson, language)
@@ -507,8 +554,9 @@ class GeminiOperatorClient(
                     apiKey = userApiKey,
                     systemPromptText = systemPromptText,
                     userPromptText = userPromptText,
-                    attachedBitmap = screenshotBitmap,
-                    jsonSchema = screenInspectionRestSchema
+                    attachedBitmap = primaryBitmap,
+                    jsonSchema = screenInspectionRestSchema,
+                    extraBitmaps = extraBitmaps
                 )
                 return parseScreenInspectionOutput(rawJson, language)
             }
@@ -522,10 +570,12 @@ class GeminiOperatorClient(
     private suspend fun streamInspectionModel(
         model: GenerativeModel,
         bitmap: Bitmap?,
+        extraBitmaps: List<Bitmap>,
         promptText: String
     ): String {
         val reqContent = content {
             if (bitmap != null) image(bitmap)
+            extraBitmaps.forEach { image(it) }
             text(promptText)
         }
         val buffer = StringBuilder()
@@ -545,11 +595,44 @@ class GeminiOperatorClient(
             val details = SecretRedactor.redact(obj.optString("details", "").ifBlank { headline })
             val spoken = SecretRedactor.redact(obj.optString("spokenAnnouncement", headline).ifBlank { headline })
             val conf = SecretRedactor.redact(obj.optString("confidenceLabel", fallbackCertainty).ifBlank { fallbackCertainty })
+            val zonesArr = obj.optJSONArray("zones")
+            val zones = buildList {
+                if (zonesArr != null) {
+                    for (i in 0 until zonesArr.length().coerceAtMost(8)) {
+                        val zo = zonesArr.optJSONObject(i) ?: continue
+                        val label = SecretRedactor.redact(zo.optString("label")).take(18)
+                        val typeStr = zo.optString("zoneType", "BUTTON").uppercase(Locale.ROOT)
+                        val zType = runCatching {
+                            com.example.core.agent.ZoneType.valueOf(typeStr)
+                        }.getOrDefault(com.example.core.agent.ZoneType.BUTTON)
+                        val l = zo.optDouble("left", 0.0).toFloat().coerceIn(0f, 980f)
+                        val t = zo.optDouble("top", 0.0).toFloat().coerceIn(0f, 980f)
+                        val r = zo.optDouble("right", 0.0).toFloat().coerceIn(l + 15f, 1000f)
+                        val b = zo.optDouble("bottom", 0.0).toFloat().coerceIn(t + 15f, 1000f)
+                        if (label.isNotBlank()) {
+                            add(
+                                com.example.core.agent.OverlayZoneMarker(
+                                    id = "ai_zone_$i",
+                                    label = label,
+                                    zoneType = zType,
+                                    left = l,
+                                    top = t,
+                                    right = r,
+                                    bottom = b,
+                                    isNormalized1000 = true,
+                                    confidence = conf
+                                )
+                            )
+                        }
+                    }
+                }
+            }
             ScreenInspectionOutput(
                 headline = headline,
                 details = details,
                 spokenAnnouncement = spoken,
-                confidenceLabel = conf
+                confidenceLabel = conf,
+                visualZones = zones
             )
         } catch (_: Exception) {
             val cleaned = SecretRedactor.redact(rawJson.trim()).ifBlank { fallbackHeadline }

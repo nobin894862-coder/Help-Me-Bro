@@ -1,6 +1,7 @@
 package com.example.core.overlay
 
 import android.content.Context
+import com.example.core.agent.OverlayZoneMarker
 import com.example.core.safety.SecretRedactor
 import com.example.data.local.AgentCorrectionRuleEntity
 import kotlinx.coroutines.CancellationException
@@ -53,6 +54,14 @@ data class ScreenFinding(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+data class LiveStepProgress(
+    val title: String,
+    val stepIndex: Int,
+    val totalSteps: Int,
+    val detail: String,
+    val isWaitingApproval: Boolean = false
+)
+
 /**
  * Central interruptible state coordinator for Help Me Bro's Floating Command Orb,
  * Expanded Visual Dashboard, Privacy Shield, Multimodal Screen Findings,
@@ -101,6 +110,18 @@ object OverlayAgentHub {
     private val _savedCorrections = MutableStateFlow<List<AgentCorrectionRuleEntity>>(emptyList())
     val savedCorrections: StateFlow<List<AgentCorrectionRuleEntity>> = _savedCorrections.asStateFlow()
 
+    private val _detectedZones = MutableStateFlow<List<OverlayZoneMarker>>(emptyList())
+    val detectedZones: StateFlow<List<OverlayZoneMarker>> = _detectedZones.asStateFlow()
+
+    private val _showZoneMarkers = MutableStateFlow(true)
+    val showZoneMarkers: StateFlow<Boolean> = _showZoneMarkers.asStateFlow()
+
+    private val _autoBargeInEnabled = MutableStateFlow(true)
+    val autoBargeInEnabled: StateFlow<Boolean> = _autoBargeInEnabled.asStateFlow()
+
+    private val _liveStepProgress = MutableStateFlow<LiveStepProgress?>(null)
+    val liveStepProgress: StateFlow<LiveStepProgress?> = _liveStepProgress.asStateFlow()
+
     private val _subAgents = MutableStateFlow(defaultSubAgents(AgentStatus.IDLE))
     val subAgents: StateFlow<List<SubAgentNode>> = _subAgents.asStateFlow()
 
@@ -135,6 +156,51 @@ object OverlayAgentHub {
     @Volatile
     var onSetOverlayExpanded: ((Boolean) -> Unit)? = null
 
+    @Volatile
+    var onUpdateZoneOverlayWindow: ((List<OverlayZoneMarker>, Boolean) -> Unit)? = null
+
+    @Volatile
+    var onOpenDualCameraScreen: (() -> Unit)? = null
+
+    fun publishDetectedZones(zones: List<OverlayZoneMarker>) {
+        val redacted = zones.map { it.copy(label = SecretRedactor.redact(it.label).take(22)) }
+        _detectedZones.value = redacted
+        onUpdateZoneOverlayWindow?.invoke(redacted, _showZoneMarkers.value && !_isSensitiveAppBlocked.value)
+    }
+
+    fun setShowZoneMarkers(show: Boolean) {
+        _showZoneMarkers.value = show
+        onUpdateZoneOverlayWindow?.invoke(_detectedZones.value, show && !_isSensitiveAppBlocked.value)
+    }
+
+    fun setAutoBargeInEnabled(enabled: Boolean) {
+        _autoBargeInEnabled.value = enabled
+        addThought(if (enabled) "Auto Live Barge-In চালু আছে" else "Auto Live Barge-In বন্ধ (শুধু বাটন)")
+    }
+
+    fun updateLiveStep(
+        title: String,
+        stepIndex: Int,
+        totalSteps: Int,
+        detail: String,
+        isWaitingApproval: Boolean = false
+    ) {
+        val safeTitle = SecretRedactor.redact(title)
+        val safeDetail = SecretRedactor.redact(detail)
+        _liveStepProgress.value = LiveStepProgress(
+            title = safeTitle,
+            stepIndex = stepIndex.coerceAtLeast(1),
+            totalSteps = totalSteps.coerceAtLeast(1),
+            detail = safeDetail,
+            isWaitingApproval = isWaitingApproval
+        )
+        addThought("ধাপ $stepIndex/$totalSteps: $safeDetail")
+    }
+
+    fun clearLiveStep() {
+        _liveStepProgress.value = null
+    }
+
     fun ensureActiveScope(): CoroutineScope {
         return subAgentScope
     }
@@ -168,6 +234,8 @@ object OverlayAgentHub {
         _isSensitiveAppBlocked.value = blocked
         _blockedPackageName.value = if (blocked) pkgName else ""
         if (blocked && !wasBlocked) {
+            _detectedZones.value = emptyList()
+            onUpdateZoneOverlayWindow?.invoke(emptyList(), false)
             updateSubAgent(
                 id = "screen_inspector",
                 status = AgentStatus.PAUSED,
@@ -212,6 +280,7 @@ object OverlayAgentHub {
         _isPausedByUser.value = !keepVoiceInputActive
         _pauseReason.value = safeReason
         _isListeningForCorrection.value = keepVoiceInputActive
+        _liveStepProgress.value = null
         _agentStatus.value = nextStatus
 
         updateSubAgent(
@@ -310,6 +379,9 @@ object OverlayAgentHub {
         onInterruptSpeechAndVoice?.invoke()
 
         _latestFinding.value = null
+        _liveStepProgress.value = null
+        _detectedZones.value = emptyList()
+        onUpdateZoneOverlayWindow?.invoke(emptyList(), false)
         _isOverlayExpanded.value = false
         _isSensitiveAppBlocked.value = false
         _blockedPackageName.value = ""
@@ -336,6 +408,9 @@ object OverlayAgentHub {
         _pauseReason.value = ""
         _isListeningForCorrection.value = false
         _latestFinding.value = null
+        _liveStepProgress.value = null
+        _detectedZones.value = emptyList()
+        onUpdateZoneOverlayWindow?.invoke(emptyList(), false)
         _isOverlayExpanded.value = false
         _isSensitiveAppBlocked.value = false
         _blockedPackageName.value = ""

@@ -82,7 +82,9 @@ import com.example.core.overlay.OverlayAgentHub
 import com.example.core.safety.HumanConsentGate
 import com.example.core.service.HelpMeBroOverlayService
 import com.example.core.service.WakeWordForegroundService
+import com.example.ui.components.FrontCameraPresenceCard
 import com.example.ui.components.OverlayDashboardCard
+import com.example.ui.components.RoutineAndConfidenceCard
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.LocalAppStrings
@@ -92,6 +94,7 @@ import kotlinx.coroutines.launch
 fun Step1WakeWordScreen(
     onGlobalEmergencyStop: () -> Unit,
     onShowMessage: (String) -> Unit,
+    onOpenDualCamera: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -108,6 +111,9 @@ fun Step1WakeWordScreen(
     val isSensitiveAppBlocked by OverlayAgentHub.isSensitiveAppBlocked.collectAsStateWithLifecycle()
     val blockedPackageName by OverlayAgentHub.blockedPackageName.collectAsStateWithLifecycle()
     val savedCorrections by OverlayAgentHub.savedCorrections.collectAsStateWithLifecycle()
+    val detectedZones by OverlayAgentHub.detectedZones.collectAsStateWithLifecycle()
+    val showZoneMarkers by OverlayAgentHub.showZoneMarkers.collectAsStateWithLifecycle()
+    val autoBargeInEnabled by OverlayAgentHub.autoBargeInEnabled.collectAsStateWithLifecycle()
 
     val strings = LocalAppStrings.current
     val isEn = strings.language == AgentLanguage.ENGLISH
@@ -510,6 +516,17 @@ fun Step1WakeWordScreen(
                     isSensitiveAppBlocked = isSensitiveAppBlocked,
                     blockedPackageName = blockedPackageName,
                     savedRulesCount = savedCorrections.count { it.isEnabled },
+                    zonesCount = detectedZones.size,
+                    showZoneMarkers = showZoneMarkers,
+                    autoBargeInEnabled = autoBargeInEnabled,
+                    onToggleZoneMarkers = { show ->
+                        OverlayAgentHub.setShowZoneMarkers(show)
+                    },
+                    onToggleAutoBargeIn = { enabled ->
+                        OverlayAgentHub.setAutoBargeInEnabled(enabled)
+                        CollaborativeInspectionCoordinator.syncAutoBargeInFlag(enabled)
+                    },
+                    onOpenDualCamera = onOpenDualCamera,
                     onInspectNow = {
                         CollaborativeInspectionCoordinator.inspectCurrentScreen()
                     },
@@ -529,8 +546,8 @@ fun Step1WakeWordScreen(
                         }
                     },
                     onSubmitCorrection = { correctionText ->
-                        CollaborativeInspectionCoordinator.applyCorrectionAndReEvaluate(
-                            rawCorrection = correctionText,
+                        CollaborativeInspectionCoordinator.handleUserCommandOrCorrection(
+                            rawText = correctionText,
                             targetPackage = latestFinding?.targetPackage.orEmpty()
                         )
                     },
@@ -542,6 +559,16 @@ fun Step1WakeWordScreen(
                     }
                 )
             }
+        }
+
+        // 2.2 Foreground Front Camera Presence Toggle ("এজেন্ট আমাকে দেখবে")
+        item {
+            FrontCameraPresenceCard(onShowMessage = onShowMessage)
+        }
+
+        // 2.3 Voice Routine Shortcuts & Action Confidence Reports
+        item {
+            RoutineAndConfidenceCard(onShowMessage = onShowMessage)
         }
 
         // 2.5 Saved Collaborative Correction Rules (Room-backed)

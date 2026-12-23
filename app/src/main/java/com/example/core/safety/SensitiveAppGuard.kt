@@ -54,7 +54,7 @@ object SensitiveAppGuard {
     fun isSensitivePackage(packageName: String): Boolean {
         val cleaned = packageName.trim()
         if (cleaned.isEmpty()) return false
-        if (cleaned.startsWith("com.example")) return false
+        if (cleaned.startsWith("com.example") || cleaned.startsWith("com.aistudio.helpmebro")) return false
         if (exactSensitivePackages.any { it.equals(cleaned, ignoreCase = true) }) {
             return true
         }

@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
@@ -81,6 +82,12 @@ object AccessibilityBridge {
         return serviceRef?.captureSemanticScreenModel() ?: _latestSemanticScreen.value
     }
 
+    fun clearSensitiveCache() {
+        _latestSnapshot.value = null
+        _latestSemanticScreen.value = null
+        _latestVisualFrame.value = null
+    }
+
     fun performDynamicClick(element: SemanticUiElement): Boolean {
         val service = serviceRef ?: return false
         if (!element.bounds.isVisibleOnScreen) return false
@@ -90,6 +97,21 @@ object AccessibilityBridge {
     fun performDynamicScroll(forward: Boolean = true): Boolean {
         val service = serviceRef ?: return false
         return service.dispatchDynamicScroll(forward)
+    }
+
+    fun performSetTextInEditable(text: String, hintKeywords: List<String> = emptyList()): Boolean {
+        val service = serviceRef ?: return false
+        return service.safeSetTextInEditable(text, hintKeywords)
+    }
+
+    fun performTapByLabelOrHint(keywords: List<String>): Boolean {
+        val service = serviceRef ?: return false
+        return service.safeTapByLabelOrHint(keywords)
+    }
+
+    fun findMatchingLabels(keyword: String): List<String> {
+        val service = serviceRef ?: return emptyList()
+        return service.safeFindMatchingLabels(keyword)
     }
 
     fun requestVisualFrame(maxDimPx: Int = 1080, onResult: (ScreenVisualFrame?) -> Unit) {
@@ -147,6 +169,7 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg.isBlank()) return
         if (SensitiveAppGuard.isSensitivePackage(pkg)) {
+            AccessibilityBridge.clearSensitiveCache()
             OverlayAgentHub.setSensitiveAppBlocked(true, pkg)
             AccessibilityBridge.publishSnapshot(
                 ScreenSnapshot(
@@ -182,6 +205,7 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return null
         val pkg = root.packageName?.toString().orEmpty().ifBlank { packageHint }
         if (SensitiveAppGuard.isSensitivePackage(pkg)) {
+            AccessibilityBridge.clearSensitiveCache()
             OverlayAgentHub.setSensitiveAppBlocked(true, pkg)
             return ScreenSnapshot(
                 packageName = pkg,
@@ -217,6 +241,7 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
     fun captureVisualFrame(maxDimPx: Int = 1080, onComplete: (ScreenVisualFrame?) -> Unit) {
         val rootPkg = rootInActiveWindow?.packageName?.toString().orEmpty()
         if (SensitiveAppGuard.isSensitivePackage(rootPkg)) {
+            AccessibilityBridge.clearSensitiveCache()
             OverlayAgentHub.setSensitiveAppBlocked(true, rootPkg)
             onComplete(
                 ScreenVisualFrame(
@@ -240,6 +265,7 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
         )
 
         if (SensitiveAppGuard.isSensitivePackage(snapshot.packageName)) {
+            AccessibilityBridge.clearSensitiveCache()
             OverlayAgentHub.setSensitiveAppBlocked(true, snapshot.packageName)
             onComplete(
                 ScreenVisualFrame(
@@ -373,11 +399,147 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
     }
 
     fun dispatchTap(x: Float, y: Float): Boolean {
+        val activePkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (SensitiveAppGuard.isSensitivePackage(activePkg)) {
+            AccessibilityBridge.clearSensitiveCache()
+            OverlayAgentHub.setSensitiveAppBlocked(true, activePkg)
+            return false
+        }
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, 90L))
             .build()
         return dispatchGesture(gesture, null, null)
+    }
+
+    /**
+     * Safely fills a visible non-password editable node (e.g. search or message composer)
+     * strictly blocking banking/payment apps and password fields.
+     */
+    fun safeSetTextInEditable(text: String, hintKeywords: List<String> = emptyList()): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val activePkg = root.packageName?.toString().orEmpty()
+        if (SensitiveAppGuard.isSensitivePackage(activePkg)) {
+            AccessibilityBridge.clearSensitiveCache()
+            OverlayAgentHub.setSensitiveAppBlocked(true, activePkg)
+            return false
+        }
+        val target = findSafeEditableNode(root, hintKeywords.map { it.lowercase() }) ?: return false
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    fun safeTapByLabelOrHint(keywords: List<String>): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val activePkg = root.packageName?.toString().orEmpty()
+        if (SensitiveAppGuard.isSensitivePackage(activePkg)) {
+            AccessibilityBridge.clearSensitiveCache()
+            OverlayAgentHub.setSensitiveAppBlocked(true, activePkg)
+            return false
+        }
+        val lowered = keywords.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        if (lowered.isEmpty()) return false
+        val match = findNodeMatchingKeywords(root, lowered) ?: return false
+        val clickable = ascendToClickable(match) ?: match
+        if (clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        val rect = android.graphics.Rect()
+        clickable.getBoundsInScreen(rect)
+        if (rect.width() <= 0 || rect.height() <= 0) return false
+        return dispatchTap(rect.exactCenterX(), rect.exactCenterY())
+    }
+
+    /**
+     * Returns distinct non-password labels matching a query (for duplicate-contact disambiguation).
+     * Strictly returns empty list on sensitive banking/payment apps.
+     */
+    fun safeFindMatchingLabels(keyword: String): List<String> {
+        val root = rootInActiveWindow ?: return emptyList()
+        val activePkg = root.packageName?.toString().orEmpty()
+        if (SensitiveAppGuard.isSensitivePackage(activePkg)) {
+            AccessibilityBridge.clearSensitiveCache()
+            OverlayAgentHub.setSensitiveAppBlocked(true, activePkg)
+            return emptyList()
+        }
+        val cleanKw = keyword.trim().lowercase()
+        if (cleanKw.length < 2) return emptyList()
+        val matches = LinkedHashSet<String>()
+        collectMatchingLabels(root, cleanKw, matches, depth = 0)
+        return matches.take(6)
+    }
+
+    private fun collectMatchingLabels(
+        node: AccessibilityNodeInfo?,
+        cleanKw: String,
+        out: MutableSet<String>,
+        depth: Int
+    ) {
+        if (node == null || depth > 14 || node.isPassword || out.size >= 8) return
+        val raw = node.text?.toString()?.trim().orEmpty()
+        if (raw.length in 2..48 && raw.lowercase().contains(cleanKw) && !node.isEditable) {
+            out.add(SecretRedactor.redact(raw))
+        }
+        for (i in 0 until node.childCount) {
+            collectMatchingLabels(node.getChild(i), cleanKw, out, depth + 1)
+        }
+    }
+
+    private fun findSafeEditableNode(
+        node: AccessibilityNodeInfo?,
+        hintKeywords: List<String>,
+        depth: Int = 0
+    ): AccessibilityNodeInfo? {
+        if (node == null || depth > 14) return null
+        if (node.isEditable && !node.isPassword) {
+            if (hintKeywords.isEmpty()) return node
+            val meta = buildString {
+                append(node.text?.toString().orEmpty())
+                append(' ')
+                append(node.contentDescription?.toString().orEmpty())
+                append(' ')
+                append(node.hintText?.toString().orEmpty())
+                append(' ')
+                append(node.viewIdResourceName.orEmpty())
+            }.lowercase()
+            if (hintKeywords.any { meta.contains(it) }) return node
+        }
+        for (i in 0 until node.childCount) {
+            val found = findSafeEditableNode(node.getChild(i), hintKeywords, depth + 1)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun findNodeMatchingKeywords(
+        node: AccessibilityNodeInfo?,
+        keywords: List<String>,
+        depth: Int = 0
+    ): AccessibilityNodeInfo? {
+        if (node == null || depth > 14 || node.isPassword) return null
+        val text = node.text?.toString().orEmpty().lowercase()
+        val desc = node.contentDescription?.toString().orEmpty().lowercase()
+        val hint = node.hintText?.toString().orEmpty().lowercase()
+        if (keywords.any { kw -> text.contains(kw) || desc.contains(kw) || hint.contains(kw) }) {
+            return node
+        }
+        for (i in 0 until node.childCount) {
+            val found = findNodeMatchingKeywords(node.getChild(i), keywords, depth + 1)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun ascendToClickable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        var cur = node
+        var steps = 0
+        while (cur != null && steps < 5) {
+            if (cur.isClickable) return cur
+            cur = cur.parent
+            steps++
+        }
+        return null
     }
 
     fun dispatchDynamicScroll(forward: Boolean = true): Boolean {

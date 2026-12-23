@@ -84,13 +84,15 @@ class DirectGeminiRestClient(
         systemPromptText: String,
         userPromptText: String,
         attachedBitmap: Bitmap?,
-        jsonSchema: JSONObject
+        jsonSchema: JSONObject,
+        extraBitmaps: List<Bitmap> = emptyList()
     ): String {
         val body = buildStructuredJsonPayload(
             systemPromptText = systemPromptText,
             userPromptText = userPromptText,
             attachedBitmap = attachedBitmap,
-            jsonSchema = jsonSchema
+            jsonSchema = jsonSchema,
+            extraBitmaps = extraBitmaps
         )
         return executeWithModelFailover(apiKey = apiKey, bodyJson = body, onPartialUpdate = {})
     }
@@ -179,11 +181,12 @@ class DirectGeminiRestClient(
         systemPromptText: String,
         historyMessages: List<ChatMessageEntity>,
         userPromptText: String,
-        attachedBitmap: Bitmap?
+        attachedBitmap: Bitmap?,
+        extraBitmaps: List<Bitmap> = emptyList()
     ): JSONObject {
         val contents = JSONArray()
 
-        if (attachedBitmap == null) {
+        if (attachedBitmap == null && extraBitmaps.isEmpty()) {
             historyMessages.takeLast(14).forEach { msg ->
                 val role = if (msg.role == "model") "model" else "user"
                 val textPart = JSONObject().put("text", SecretRedactor.redact(msg.text))
@@ -203,6 +206,16 @@ class DirectGeminiRestClient(
                     JSONObject()
                         .put("mimeType", "image/jpeg")
                         .put("data", encodeBitmapBase64(attachedBitmap))
+                )
+            )
+        }
+        extraBitmaps.forEach { extra ->
+            currentParts.put(
+                JSONObject().put(
+                    "inlineData",
+                    JSONObject()
+                        .put("mimeType", "image/jpeg")
+                        .put("data", encodeBitmapBase64(extra))
                 )
             )
         }
@@ -232,13 +245,15 @@ class DirectGeminiRestClient(
         systemPromptText: String,
         userPromptText: String,
         attachedBitmap: Bitmap?,
-        jsonSchema: JSONObject
+        jsonSchema: JSONObject,
+        extraBitmaps: List<Bitmap> = emptyList()
     ): JSONObject {
         val payload = buildChatPayloadJson(
             systemPromptText = systemPromptText,
             historyMessages = emptyList(),
             userPromptText = userPromptText,
-            attachedBitmap = attachedBitmap
+            attachedBitmap = attachedBitmap,
+            extraBitmaps = extraBitmaps
         )
         val genConfig = JSONObject()
             .put("responseMimeType", "application/json")

@@ -15,6 +15,8 @@ object SecretRedactor {
         Regex("\\b(?:4\\d{3}|5[1-5]\\d{2}|3[47]\\d{2}|6(?:011|5\\d{2}))[\\s-]?\\d{4}[\\s-]?\\d{4}[\\s-]?\\d{3,4}\\b") to "[REDACTED_CARD]",
         Regex("\\b\\d{4}[\\s-]\\d{4}[\\s-]\\d{4}[\\s-]\\d{3,4}\\b") to "[REDACTED_CARD]",
         Regex("\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b") to "[REDACTED_EMAIL]",
+        Regex("(?<!\\d)(?:\\+?880|0)1[3-9]\\d{2}[\\s-]?\\d{6}(?!\\d)") to "[REDACTED_PHONE]",
+        Regex("\\+\\d{1,3}[\\s-]?\\d{3,4}[\\s-]?\\d{3,4}[\\s-]?\\d{2,4}(?!\\d)") to "[REDACTED_PHONE]",
         Regex("\\b[0-9]{24,}\\b") to "[REDACTED_SECRET]"
     )
 

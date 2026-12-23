@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -88,6 +89,7 @@ import com.example.core.safety.ZeroTrustActionPolicy
 import com.example.ui.FacebookPostConfirmationGate
 import com.example.ui.ToolsViewModel
 import com.example.ui.components.ActionPreviewDialogHost
+import com.example.ui.components.ContactDisambiguationDialogHost
 import com.example.ui.components.HumanConsentDialogHost
 import com.example.ui.components.SetupHealthChecklistCard
 import com.example.ui.screens.AppLockScreen
@@ -100,11 +102,13 @@ import com.example.ui.screens.ExpenseTrackerScreen
 import com.example.ui.screens.VoiceMemoScreen
 import com.example.ui.screens.SocialEngagementScreen
 import com.example.ui.screens.NumberIntelligenceScreen
+import com.example.ui.screens.DualStreamCameraScreen
 import com.example.ui.screens.Step1WakeWordScreen
 import com.example.core.overlay.AgentStatus
 import com.example.core.overlay.OverlayAgentHub
 import com.example.core.service.HelpMeBroOverlayService
 import com.example.core.service.WakeWordForegroundService
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.example.ui.theme.HelpMeBroTheme
 import com.example.ui.theme.LocalAppStrings
 
@@ -131,6 +135,8 @@ class MainActivity : ComponentActivity() {
         AppSecurityManager.init(this)
         com.example.core.safety.ApiKeySecureVault.init(this)
         EncryptedRuleCache.init(this)
+        com.example.core.agent.RoutineMacroManager.init(this)
+        com.example.core.agent.ActionConfidenceTracker.init(this)
         IntelligentRetryExecutor.init(this)
         com.example.core.overlay.CollaborativeInspectionCoordinator.init(this)
         SystemIntegrityMonitor.startMonitoring(this)
@@ -139,6 +145,10 @@ class MainActivity : ComponentActivity() {
         WakeWordForegroundService.ensureNotificationChannel(this)
         HelpMeBroOverlayService.ensureNotificationChannel(this)
         updateFlagSecure(AppSecurityManager.securityConfig.value.flagSecureAntiSnoop)
+        if (intent?.getBooleanExtra(EXTRA_OPEN_DUAL_CAMERA, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_DUAL_CAMERA)
+            pendingOpenDualCamera.value = true
+        }
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
@@ -157,6 +167,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_DUAL_CAMERA, false)) {
+            intent.removeExtra(EXTRA_OPEN_DUAL_CAMERA)
+            pendingOpenDualCamera.value = true
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         AppSecurityManager.onAppBackgrounded()
@@ -168,6 +187,11 @@ class MainActivity : ComponentActivity() {
         } else {
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_DUAL_CAMERA = "com.example.EXTRA_OPEN_DUAL_CAMERA"
+        internal val pendingOpenDualCamera = MutableStateFlow(false)
     }
 }
 
@@ -264,9 +288,25 @@ fun HelpMeBroApp(
         OverlayAgentHub.stopAllOperations(context)
     }
 
+    val openDualCameraSignal by MainActivity.pendingOpenDualCamera.collectAsStateWithLifecycle()
+    LaunchedEffect(openDualCameraSignal) {
+        if (openDualCameraSignal) {
+            currentSubScreen = "DUAL_CAMERA"
+            MainActivity.pendingOpenDualCamera.value = false
+        }
+    }
+
     LaunchedEffect(Unit) {
         com.example.core.service.FloatingCockpitController.onQuickKillSwitch = globalKillSwitch
         com.example.core.service.FloatingCockpitController.onQuickCyclePair = { vm.cycleNextPair() }
+        OverlayAgentHub.onOpenDualCameraScreen = {
+            MainActivity.pendingOpenDualCamera.value = true
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(MainActivity.EXTRA_OPEN_DUAL_CAMERA, true)
+            }
+            context.startActivity(openIntent)
+        }
     }
 
     BackHandler(enabled = showFullScreenChat || currentSubScreen != "MAIN" || selectedTab != 0) {
@@ -317,6 +357,13 @@ fun HelpMeBroApp(
         }
         if (currentSubScreen == "NUMBER_INTELLIGENCE") {
             NumberIntelligenceScreen(toolsVm = toolsVm) { currentSubScreen = "MAIN" }
+            return@BoxWithConstraints
+        }
+        if (currentSubScreen == "DUAL_CAMERA") {
+            DualStreamCameraScreen(
+                onNavigateBack = { currentSubScreen = "MAIN" },
+                onEmergencyStop = globalKillSwitch
+            )
             return@BoxWithConstraints
         }
 
@@ -456,6 +503,7 @@ fun HelpMeBroApp(
                 1 -> Step1WakeWordScreen(
                     onGlobalEmergencyStop = globalKillSwitch,
                     onShowMessage = vm::showMessage,
+                    onOpenDualCamera = { currentSubScreen = "DUAL_CAMERA" },
                     modifier = contentModifier
                 )
                 2 -> MessageGuardScreen(
@@ -771,6 +819,7 @@ fun HelpMeBroApp(
     }
 
     ActionPreviewDialogHost()
+    ContactDisambiguationDialogHost()
     HumanConsentDialogHost()
 
     if (isAppLocked) {

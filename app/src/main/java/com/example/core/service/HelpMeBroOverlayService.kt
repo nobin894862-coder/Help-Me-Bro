@@ -11,7 +11,9 @@ import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
@@ -37,6 +39,7 @@ import com.example.core.ai.AgentLanguage
 import com.example.core.ai.WakeWordStateHolder
 import com.example.core.overlay.CollaborativeInspectionCoordinator
 import com.example.core.overlay.OverlayAgentHub
+import com.example.ui.components.OverlayZoneMarkersLayer
 import com.example.ui.components.SpringExpandableOverlayContainer
 import com.example.ui.theme.HelpMeBroTheme
 
@@ -78,9 +81,12 @@ private class OverlayLifecycleOwner :
  */
 class HelpMeBroOverlayService : Service() {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
     private var overlayComposeView: ComposeView? = null
     private var overlayLayoutParams: WindowManager.LayoutParams? = null
+    private var zoneMarkersView: ComposeView? = null
+    private var zoneLayoutParams: WindowManager.LayoutParams? = null
     private var overlayLifecycleOwner: OverlayLifecycleOwner? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -92,21 +98,41 @@ class HelpMeBroOverlayService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
         OverlayAgentHub.onSetOverlayFocusable = { focusable ->
-            setOverlayFocusable(focusable)
+            mainHandler.post { setOverlayFocusable(focusable) }
         }
         OverlayAgentHub.onSetOverlayExpanded = { expanded ->
-            updateOverlayWindowBounds(expanded)
+            mainHandler.post { updateOverlayWindowBounds(expanded) }
+        }
+        OverlayAgentHub.onUpdateZoneOverlayWindow = { zones, visible ->
+            mainHandler.post {
+                if (visible && zones.isNotEmpty() && Settings.canDrawOverlays(this)) {
+                    attachZoneMarkersOverlayIfNeeded()
+                } else {
+                    removeZoneMarkersOverlaySafely()
+                }
+            }
+        }
+        OverlayAgentHub.onOpenDualCameraScreen = {
+            mainHandler.post {
+                val launchIntent = Intent(this, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(MainActivity.EXTRA_OPEN_DUAL_CAMERA, true)
+                }
+                startActivity(launchIntent)
+            }
         }
         OverlayAgentHub.onRemoveOverlayAndNotifyOverride = {
-            removeOverlaySafely()
-            showSafetyOverrideNotification()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_DETACH)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(false)
+            mainHandler.post {
+                removeOverlaySafely()
+                showSafetyOverrideNotification()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(false)
+                }
+                stopSelf()
             }
-            stopSelf()
         }
     }
 
@@ -184,6 +210,9 @@ class HelpMeBroOverlayService : Service() {
                     val isPaused by OverlayAgentHub.isPausedByUser.collectAsStateWithLifecycle()
                     val isListeningForCorrection by OverlayAgentHub.isListeningForCorrection.collectAsStateWithLifecycle()
                     val savedCorrections by OverlayAgentHub.savedCorrections.collectAsStateWithLifecycle()
+                    val detectedZones by OverlayAgentHub.detectedZones.collectAsStateWithLifecycle()
+                    val showZoneMarkers by OverlayAgentHub.showZoneMarkers.collectAsStateWithLifecycle()
+                    val autoBargeInEnabled by OverlayAgentHub.autoBargeInEnabled.collectAsStateWithLifecycle()
                     val isEn = WakeWordStateHolder.uiState.collectAsStateWithLifecycle().value.selectedLanguage == AgentLanguage.ENGLISH
 
                     SpringExpandableOverlayContainer(
@@ -197,6 +226,20 @@ class HelpMeBroOverlayService : Service() {
                         isPaused = isPaused,
                         isListeningForCorrection = isListeningForCorrection,
                         savedRulesCount = savedCorrections.count { it.isEnabled },
+                        zonesCount = detectedZones.size,
+                        showZoneMarkers = showZoneMarkers,
+                        autoBargeInEnabled = autoBargeInEnabled,
+                        onToggleZoneMarkers = { show ->
+                            OverlayAgentHub.setShowZoneMarkers(show)
+                        },
+                        onToggleAutoBargeIn = { enabled ->
+                            OverlayAgentHub.setAutoBargeInEnabled(enabled)
+                            CollaborativeInspectionCoordinator.syncAutoBargeInFlag(enabled)
+                        },
+                        onOpenDualCamera = {
+                            OverlayAgentHub.setOverlayExpanded(false)
+                            OverlayAgentHub.onOpenDualCameraScreen?.invoke()
+                        },
                         onExpand = {
                             OverlayAgentHub.setOverlayExpanded(true)
                         },
@@ -222,8 +265,8 @@ class HelpMeBroOverlayService : Service() {
                             setOverlayFocusable(focused)
                         },
                         onSubmitCorrection = { text ->
-                            CollaborativeInspectionCoordinator.applyCorrectionAndReEvaluate(
-                                rawCorrection = text,
+                            CollaborativeInspectionCoordinator.handleUserCommandOrCorrection(
+                                rawText = text,
                                 targetPackage = latestFinding?.targetPackage.orEmpty()
                             )
                         },
@@ -297,7 +340,67 @@ class HelpMeBroOverlayService : Service() {
         }
     }
 
+    private fun attachZoneMarkersOverlayIfNeeded() {
+        if (zoneMarkersView != null) return
+        val owner = overlayLifecycleOwner ?: return
+
+        val zView = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent {
+                HelpMeBroTheme {
+                    val zones by OverlayAgentHub.detectedZones.collectAsStateWithLifecycle()
+                    val show by OverlayAgentHub.showZoneMarkers.collectAsStateWithLifecycle()
+                    val blocked by OverlayAgentHub.isSensitiveAppBlocked.collectAsStateWithLifecycle()
+                    if (show && !blocked && zones.isNotEmpty()) {
+                        OverlayZoneMarkersLayer(zones = zones)
+                    }
+                }
+            }
+        }
+
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+
+        try {
+            windowManager?.addView(zView, params)
+            zoneMarkersView = zView
+            zoneLayoutParams = params
+        } catch (_: Exception) {
+            zoneMarkersView = null
+            zoneLayoutParams = null
+        }
+    }
+
+    private fun removeZoneMarkersOverlaySafely() {
+        val zView = zoneMarkersView
+        zoneMarkersView = null
+        zoneLayoutParams = null
+        if (zView != null) {
+            try {
+                windowManager?.removeView(zView)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun removeOverlaySafely() {
+        removeZoneMarkersOverlaySafely()
         val view = overlayComposeView
         overlayComposeView = null
         overlayLayoutParams = null
@@ -363,6 +466,8 @@ class HelpMeBroOverlayService : Service() {
         removeOverlaySafely()
         OverlayAgentHub.onSetOverlayFocusable = null
         OverlayAgentHub.onSetOverlayExpanded = null
+        OverlayAgentHub.onUpdateZoneOverlayWindow = null
+        OverlayAgentHub.onOpenDualCameraScreen = null
         OverlayAgentHub.onRemoveOverlayAndNotifyOverride = null
         OverlayAgentHub.setOverlayExpanded(false)
         OverlayAgentHub.setOverlayVisible(false)

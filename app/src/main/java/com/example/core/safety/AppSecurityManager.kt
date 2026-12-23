@@ -3,12 +3,16 @@ package com.example.core.safety
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import android.util.Base64
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 private const val TAG = "AppSecurityManager"
 private const val SALT = "help_me_bro_vault_salt_2026"
@@ -37,6 +41,9 @@ object AppSecurityManager {
     private const val ENCRYPTED_PREFS_NAME = "help_me_bro_encrypted_security_prefs"
     private const val KEY_MIGRATED = "migrated_to_encrypted_v1"
     private const val KEY_PIN_HASH = "master_pin_hash"
+    private const val KEY_PIN_SALT = "master_pin_salt"
+    private const val KEY_PIN_ALGO = "master_pin_algo"
+    private const val ALGO_PBKDF2 = "PBKDF2_SHA256_V1"
     private const val KEY_PIN_ENABLED = "is_pin_enabled"
     private const val KEY_BIOMETRIC_ENABLED = "is_biometric_enabled"
     private const val KEY_AUTOLOCK_EXIT = "autolock_on_exit"
@@ -148,10 +155,14 @@ object AppSecurityManager {
     }
 
     fun setMasterPin(context: Context, pin: String) {
-        val hash = hashPin(pin.trim())
+        val saltBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val saltB64 = Base64.encodeToString(saltBytes, Base64.NO_WRAP)
+        val hash = derivePbkdf2Hash(pin.trim(), saltBytes)
         val prefs = openPrefs(context)
         prefs.edit()
             .putString(KEY_PIN_HASH, hash)
+            .putString(KEY_PIN_SALT, saltB64)
+            .putString(KEY_PIN_ALGO, ALGO_PBKDF2)
             .putBoolean(KEY_PIN_ENABLED, true)
             .apply()
 
@@ -164,6 +175,8 @@ object AppSecurityManager {
         val prefs = openPrefs(context)
         prefs.edit()
             .remove(KEY_PIN_HASH)
+            .remove(KEY_PIN_SALT)
+            .remove(KEY_PIN_ALGO)
             .putBoolean(KEY_PIN_ENABLED, false)
             .apply()
 
@@ -180,10 +193,29 @@ object AppSecurityManager {
         }
 
         val prefs = openPrefs(context)
-        val savedHash = prefs.getString(KEY_PIN_HASH, null) ?: return true
-        val enteredHash = hashPin(enteredPin.trim())
+        val savedHash = prefs.getString(KEY_PIN_HASH, null)
+        if (savedHash.isNullOrBlank()) {
+            // Fail closed if PIN lock is enabled but hash is missing or corrupted
+            return !_securityConfig.value.isPinEnabled
+        }
 
-        if (savedHash == enteredHash) {
+        val cleanPin = enteredPin.trim()
+        val algo = prefs.getString(KEY_PIN_ALGO, null)
+        val saltB64 = prefs.getString(KEY_PIN_SALT, null)
+        val isMatch = if (algo == ALGO_PBKDF2 && !saltB64.isNullOrBlank()) {
+            val saltBytes = Base64.decode(saltB64, Base64.NO_WRAP)
+            val candidateHash = derivePbkdf2Hash(cleanPin, saltBytes)
+            constantTimeEquals(savedHash, candidateHash)
+        } else {
+            // Backward compatibility with legacy static-salt SHA-256 hash; upgrades immediately on match
+            val legacyMatch = constantTimeEquals(savedHash, legacySha256Hash(cleanPin))
+            if (legacyMatch) {
+                setMasterPin(context, cleanPin)
+            }
+            legacyMatch
+        }
+
+        if (isMatch) {
             _failedAttempts.value = 0
             _lockoutUntilMs.value = 0L
             _isAppLocked.value = false
@@ -310,10 +342,30 @@ object AppSecurityManager {
         return score.coerceIn(0, 100)
     }
 
-    private fun hashPin(pin: String): String {
+    private fun derivePbkdf2Hash(pin: String, saltBytes: ByteArray): String {
+        val spec = PBEKeySpec(pin.toCharArray(), saltBytes, 12_000, 256)
+        return try {
+            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            factory.generateSecret(spec).encoded.joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            // JVM fallback if PBKDF2WithHmacSHA256 provider unavailable
+            val md = MessageDigest.getInstance("SHA-256")
+            var acc = saltBytes + pin.toByteArray(Charsets.UTF_8)
+            repeat(64) { acc = md.digest(acc) }
+            acc.joinToString("") { "%02x".format(it) }
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    private fun legacySha256Hash(pin: String): String {
         val input = "$SALT:$pin"
         val md = MessageDigest.getInstance("SHA-256")
         val bytes = md.digest(input.toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun constantTimeEquals(a: String, b: String): Boolean {
+        return MessageDigest.isEqual(a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
     }
 }

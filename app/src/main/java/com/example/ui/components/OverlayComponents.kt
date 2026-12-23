@@ -37,9 +37,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
@@ -49,9 +51,11 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -77,10 +81,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.agent.ActionConfidenceOutcome
+import com.example.core.agent.ActionConfidenceTracker
 import com.example.core.agent.IntelligentRetryExecutor
 import com.example.core.ai.AgentIdentityConfig
 import com.example.core.ai.AgentLanguage
 import com.example.core.overlay.AgentStatus
+import com.example.core.overlay.OverlayAgentHub
 import com.example.core.overlay.ScreenFinding
 import com.example.core.overlay.SubAgentNode
 import com.example.core.overlay.ThoughtLog
@@ -302,6 +309,12 @@ fun SpringExpandableOverlayContainer(
     onCorrectionFieldFocusChanged: (Boolean) -> Unit,
     onSubmitCorrection: (String) -> Unit,
     onEmergencyStop: () -> Unit,
+    zonesCount: Int = 0,
+    showZoneMarkers: Boolean = true,
+    autoBargeInEnabled: Boolean = true,
+    onToggleZoneMarkers: ((Boolean) -> Unit)? = null,
+    onToggleAutoBargeIn: ((Boolean) -> Unit)? = null,
+    onOpenDualCamera: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     AnimatedContent(
@@ -338,6 +351,12 @@ fun SpringExpandableOverlayContainer(
                 isSensitiveAppBlocked = isSensitiveAppBlocked,
                 blockedPackageName = blockedPackageName,
                 savedRulesCount = savedRulesCount,
+                zonesCount = zonesCount,
+                showZoneMarkers = showZoneMarkers,
+                autoBargeInEnabled = autoBargeInEnabled,
+                onToggleZoneMarkers = onToggleZoneMarkers,
+                onToggleAutoBargeIn = onToggleAutoBargeIn,
+                onOpenDualCamera = onOpenDualCamera,
                 onInspectNow = onInspectNow,
                 onPauseWork = onPauseWork,
                 onResumeWork = onResumeWork,
@@ -506,12 +525,21 @@ fun OverlayDashboardCard(
     onVoiceInterrupt: (() -> Unit)? = null,
     onCorrectionFieldFocusChanged: ((Boolean) -> Unit)? = null,
     onSubmitCorrection: ((String) -> Unit)? = null,
+    zonesCount: Int = 0,
+    showZoneMarkers: Boolean = true,
+    autoBargeInEnabled: Boolean = true,
+    onToggleZoneMarkers: ((Boolean) -> Unit)? = null,
+    onToggleAutoBargeIn: ((Boolean) -> Unit)? = null,
+    onOpenDualCamera: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
     val isEn = strings.language == AgentLanguage.ENGLISH
     var correctionDraft by remember { mutableStateOf("") }
     val retryState by IntelligentRetryExecutor.state.collectAsStateWithLifecycle()
+    val liveStep by OverlayAgentHub.liveStepProgress.collectAsStateWithLifecycle()
+    val confidenceReports by ActionConfidenceTracker.entries.collectAsStateWithLifecycle()
+    val latestConfidence = confidenceReports.firstOrNull()
     val statusText = if (isEn) status.labelEn else status.labelBn
 
     Surface(
@@ -563,6 +591,26 @@ fun OverlayDashboardCard(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = NeonCyan
+                            )
+                        }
+                        if (latestConfidence != null) {
+                            val badgeColor = when (latestConfidence.outcome) {
+                                ActionConfidenceOutcome.SUCCESS -> MaterialTheme.colorScheme.secondary
+                                ActionConfidenceOutcome.PARTIAL -> MaterialTheme.colorScheme.tertiary
+                                ActionConfidenceOutcome.RETRY_NEEDED -> MaterialTheme.colorScheme.error
+                                ActionConfidenceOutcome.BLOCKED -> MaterialTheme.colorScheme.primary
+                            }
+                            Text(
+                                text = if (isEn) {
+                                    "Last: ${latestConfidence.outcome.labelEn} • ${latestConfidence.confidencePercent}%"
+                                } else {
+                                    "সর্বশেষ: ${latestConfidence.outcome.labelBn} • ${latestConfidence.confidencePercent}%"
+                                },
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeColor,
+                                modifier = Modifier.testTag("overlay_latest_confidence_badge")
                             )
                         }
                     }
@@ -675,6 +723,65 @@ fun OverlayDashboardCard(
                                 color = TextSecondary
                             )
                         }
+                    }
+                }
+            }
+
+            // Live Multi-Step Execution Banner (visible step-by-step display)
+            liveStep?.let { step ->
+                val accent = if (step.isWaitingApproval) UncertainAmber else CobaltPrimary
+                Surface(
+                    color = accent.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("overlay_live_step_banner")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isEn) {
+                                    "${step.title} • Step ${step.stepIndex}/${step.totalSteps}"
+                                } else {
+                                    "${step.title} • ধাপ ${step.stepIndex}/${step.totalSteps}"
+                                },
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = accent
+                            )
+                            Text(
+                                text = if (step.isWaitingApproval) {
+                                    if (isEn) "APPROVAL" else "অনুমোদন"
+                                } else {
+                                    if (isEn) "RUNNING" else "চলছে"
+                                },
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                                color = accent
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { (step.stepIndex.toFloat() / step.totalSteps.toFloat()).coerceIn(0f, 1f) },
+                            color = accent,
+                            trackColor = accent.copy(alpha = 0.18f),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = step.detail,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TextPrimary
+                        )
                     }
                 }
             }
@@ -836,6 +943,91 @@ fun OverlayDashboardCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                }
+            }
+
+            // Multimodal Controls Row: Zone Markers | Auto Barge-In | Camera + Screen
+            if (onToggleZoneMarkers != null || onToggleAutoBargeIn != null || onOpenDualCamera != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (onToggleZoneMarkers != null) {
+                        FilterChip(
+                            selected = showZoneMarkers,
+                            onClick = { onToggleZoneMarkers(!showZoneMarkers) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Layers,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isEn) "Zones ($zonesCount)" else "জোন ($zonesCount)",
+                                    fontSize = 10.sp,
+                                    maxLines = 1
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("overlay_toggle_zones_chip")
+                        )
+                    }
+                    if (onToggleAutoBargeIn != null) {
+                        FilterChip(
+                            selected = autoBargeInEnabled,
+                            onClick = { onToggleAutoBargeIn(!autoBargeInEnabled) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.GraphicEq,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isEn) "Auto Barge" else "অটো বাধা",
+                                    fontSize = 10.sp,
+                                    maxLines = 1
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("overlay_toggle_barge_in_chip")
+                        )
+                    }
+                }
+                if (onOpenDualCamera != null) {
+                    OutlinedButton(
+                        onClick = onOpenDualCamera,
+                        border = BorderStroke(1.dp, CobaltPrimary),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("overlay_dual_camera_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CameraAlt,
+                            contentDescription = null,
+                            tint = CobaltPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isEn) "Camera + Screen Dual Analysis" else "ক্যামেরা + স্ক্রিন একসাথে বিশ্লেষণ",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CobaltPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
