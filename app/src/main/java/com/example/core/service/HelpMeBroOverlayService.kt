@@ -33,7 +33,9 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.example.R
-import com.example.core.overlay.AgentStatus
+import com.example.core.ai.AgentLanguage
+import com.example.core.ai.WakeWordStateHolder
+import com.example.core.overlay.CollaborativeInspectionCoordinator
 import com.example.core.overlay.OverlayAgentHub
 import com.example.ui.components.OverlayDashboardCard
 import com.example.ui.theme.HelpMeBroTheme
@@ -70,15 +72,16 @@ private class OverlayLifecycleOwner :
  * over other apps using WindowManager.
  *
  * - Notification while active: "Help Me Bro Listening"
- * - Window Params: MATCH_PARENT, WRAP_CONTENT, TYPE_APPLICATION_OVERLAY, FLAG_NOT_FOCUSABLE
- * - Emergency Stop calls OverlayAgentHub.stopAllOperations() which cancels subAgentScope,
- *   stops audioRecorder, safely removes the overlay view, and updates the notification to
+ * - Window Params: MATCH_PARENT, WRAP_CONTENT, TYPE_APPLICATION_OVERLAY, FLAG_NOT_FOCUSABLE (toggled off only when editing quick correction input)
+ * - Emergency Stop calls OverlayAgentHub.stopAllOperations() which cancels subAgentScope & activeInspectionJob,
+ *   stops audioRecorder/TTS, safely removes the overlay view, and updates the notification to
  *   "SYSTEM STOPPED BY SAFETY OVERRIDE".
  */
 class HelpMeBroOverlayService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayComposeView: ComposeView? = null
+    private var overlayLayoutParams: WindowManager.LayoutParams? = null
     private var overlayLifecycleOwner: OverlayLifecycleOwner? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -86,8 +89,12 @@ class HelpMeBroOverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureNotificationChannel(this)
+        CollaborativeInspectionCoordinator.init(this)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
+        OverlayAgentHub.onSetOverlayFocusable = { focusable ->
+            setOverlayFocusable(focusable)
+        }
         OverlayAgentHub.onRemoveOverlayAndNotifyOverride = {
             removeOverlaySafely()
             showSafetyOverrideNotification()
@@ -110,6 +117,10 @@ class HelpMeBroOverlayService : Service() {
             ACTION_HIDE_OVERLAY -> {
                 removeOverlaySafely()
                 OverlayAgentHub.setOverlayVisible(false)
+                return START_NOT_STICKY
+            }
+            ACTION_INSPECT_SCREEN_NOW -> {
+                CollaborativeInspectionCoordinator.inspectCurrentScreen()
                 return START_NOT_STICKY
             }
             ACTION_SHOW_OVERLAY, ACTION_START_LISTENING -> {
@@ -162,12 +173,45 @@ class HelpMeBroOverlayService : Service() {
                     val status by OverlayAgentHub.agentStatus.collectAsStateWithLifecycle()
                     val subAgents by OverlayAgentHub.subAgents.collectAsStateWithLifecycle()
                     val thoughts by OverlayAgentHub.thoughtLogs.collectAsStateWithLifecycle()
+                    val latestFinding by OverlayAgentHub.latestFinding.collectAsStateWithLifecycle()
+                    val isPaused by OverlayAgentHub.isPausedByUser.collectAsStateWithLifecycle()
+                    val isListeningForCorrection by OverlayAgentHub.isListeningForCorrection.collectAsStateWithLifecycle()
+                    val savedCorrections by OverlayAgentHub.savedCorrections.collectAsStateWithLifecycle()
+                    val isEn = WakeWordStateHolder.uiState.collectAsStateWithLifecycle().value.selectedLanguage == AgentLanguage.ENGLISH
 
                     OverlayDashboardCard(
                         status = status,
                         subAgents = subAgents,
                         thoughtLogs = thoughts,
+                        latestFinding = latestFinding,
+                        isPaused = isPaused,
+                        isListeningForCorrection = isListeningForCorrection,
+                        savedRulesCount = savedCorrections.count { it.isEnabled },
+                        onInspectNow = {
+                            CollaborativeInspectionCoordinator.inspectCurrentScreen()
+                        },
+                        onPauseWork = {
+                            OverlayAgentHub.interruptCurrentWork(
+                                if (isEn) "Paused by user" else "ব্যবহারকারীর বিরতি"
+                            )
+                        },
+                        onResumeWork = {
+                            OverlayAgentHub.resumeWorkAndScan()
+                        },
+                        onVoiceInterrupt = {
+                            CollaborativeInspectionCoordinator.triggerVoiceInterruption(applicationContext)
+                        },
+                        onCorrectionFieldFocusChanged = { focused ->
+                            setOverlayFocusable(focused)
+                        },
+                        onSubmitCorrection = { text ->
+                            CollaborativeInspectionCoordinator.applyCorrectionAndReEvaluate(
+                                rawCorrection = text,
+                                targetPackage = latestFinding?.targetPackage.orEmpty()
+                            )
+                        },
                         onMinimizeOverlay = {
+                            setOverlayFocusable(false)
                             removeOverlaySafely()
                             OverlayAgentHub.setOverlayVisible(false)
                         },
@@ -195,20 +239,41 @@ class HelpMeBroOverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = 48
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
 
         try {
             windowManager?.addView(composeView, params)
             overlayComposeView = composeView
+            overlayLayoutParams = params
         } catch (_: Exception) {
             owner.destroy()
             overlayLifecycleOwner = null
+            overlayLayoutParams = null
+        }
+    }
+
+    private fun setOverlayFocusable(focusable: Boolean) {
+        val view = overlayComposeView ?: return
+        val params = overlayLayoutParams ?: return
+        val newFlags = if (focusable) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        if (newFlags != params.flags) {
+            params.flags = newFlags
+            try {
+                windowManager?.updateViewLayout(view, params)
+            } catch (_: Exception) {
+            }
         }
     }
 
     private fun removeOverlaySafely() {
         val view = overlayComposeView
         overlayComposeView = null
+        overlayLayoutParams = null
         if (view != null) {
             try {
                 windowManager?.removeView(view)
@@ -269,6 +334,7 @@ class HelpMeBroOverlayService : Service() {
 
     override fun onDestroy() {
         removeOverlaySafely()
+        OverlayAgentHub.onSetOverlayFocusable = null
         OverlayAgentHub.onRemoveOverlayAndNotifyOverride = null
         OverlayAgentHub.setOverlayVisible(false)
         OverlayAgentHub.setServiceRunning(false)
@@ -282,6 +348,7 @@ class HelpMeBroOverlayService : Service() {
         const val ACTION_START_LISTENING = "com.example.ACTION_OVERLAY_START_LISTENING"
         const val ACTION_SHOW_OVERLAY = "com.example.ACTION_SHOW_COMPOSE_OVERLAY"
         const val ACTION_HIDE_OVERLAY = "com.example.ACTION_HIDE_COMPOSE_OVERLAY"
+        const val ACTION_INSPECT_SCREEN_NOW = "com.example.ACTION_OVERLAY_INSPECT_NOW"
         const val ACTION_STOP_ALL = "com.example.ACTION_OVERLAY_STOP_ALL"
 
         fun ensureNotificationChannel(context: Context) {

@@ -18,9 +18,10 @@ import com.example.core.assistant.TrustedContactEntity
         AgentSettingsEntity::class,
         GuardedMessageEntity::class,
         TrustedContactEntity::class,
-        DailyTaskEntity::class
+        DailyTaskEntity::class,
+        AgentCorrectionRuleEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class HelpMeBroDatabase : RoomDatabase() {
@@ -73,6 +74,22 @@ abstract class HelpMeBroDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_correction_rules (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        targetPackage TEXT NOT NULL,
+                        correctionText TEXT NOT NULL,
+                        isEnabled INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: HelpMeBroDatabase? = null
 
@@ -82,7 +99,7 @@ abstract class HelpMeBroDatabase : RoomDatabase() {
                     context.applicationContext,
                     HelpMeBroDatabase::class.java,
                     "help_me_bro_db"
-                ).addMigrations(MIGRATION_1_2)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

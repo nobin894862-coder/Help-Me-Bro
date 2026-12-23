@@ -10,8 +10,13 @@ import com.example.core.agent.AgentOrchestrator
 import com.example.core.agent.DemoTradeOutcome
 import com.example.core.agent.OrchestratorState
 import com.example.core.agent.ScreenSnapshot
+import com.example.core.ai.AiNotConfiguredException
+import com.example.core.ai.DirectGeminiApiException
+import com.example.core.ai.FirebaseSafetyGuard
 import com.example.core.ai.GeminiOperatorClient
 import com.example.core.ai.HelpMeBroWakeWordDetector
+import com.example.core.ai.WakeWordStateHolder
+import com.example.core.safety.ApiKeySecureVault
 import com.example.core.safety.SecretRedactor
 import com.example.core.service.DailyReportReceiver
 import com.example.core.voice.AndroidVoiceManager
@@ -20,6 +25,7 @@ import com.example.core.service.AccessibilityBridge
 import com.example.core.stats.ExportManager
 import com.example.core.stats.PerformanceCalculator
 import com.example.core.stats.PerformanceSummary
+import com.example.ui.theme.appStringsFor
 import com.example.data.local.AgentLogEntity
 import com.example.data.local.AgentSettingsEntity
 import com.example.data.local.ChatMessageEntity
@@ -54,12 +60,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val database = HelpMeBroDatabase.getInstance(application)
     private val repository = HelpMeBroRepository(database.dao())
     private val orchestrator = AgentOrchestrator(application.applicationContext, repository)
-    private val geminiClient = GeminiOperatorClient()
+    private val geminiClient = GeminiOperatorClient(application.applicationContext)
     private val voiceManager = AndroidVoiceManager(application.applicationContext)
 
     val orchestratorState: StateFlow<OrchestratorState> = orchestrator.state
     val isAccessibilityConnected: StateFlow<Boolean> = AccessibilityBridge.isConnected
     val voiceUiState: StateFlow<VoiceUiState> = voiceManager.uiState
+    val hasConfiguredApiKey: StateFlow<Boolean> = ApiKeySecureVault.hasConfiguredKey
+    val maskedApiKeyPreview: StateFlow<String> = ApiKeySecureVault.maskedKeyPreview
 
     val settings: StateFlow<AgentSettingsEntity> = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AgentSettingsEntity())
@@ -96,6 +104,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
     init {
+        ApiKeySecureVault.init(application.applicationContext)
         viewModelScope.launch {
             settings.collect { s ->
                 orchestrator.syncPairsFromSettings(s.pairsCsv)
@@ -110,6 +119,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             voiceManager.observeTranscripts().collect { transcript ->
                 sendChatMessage(transcript, imageUri = null, speakReplyAloud = true)
             }
+        }
+    }
+
+    fun isFirebaseAiReady(): Boolean =
+        FirebaseSafetyGuard.isFirebaseAvailable(getApplication())
+
+    fun saveGeminiApiKey(rawKey: String) {
+        val cleaned = rawKey.trim()
+        val isEn = WakeWordStateHolder.uiState.value.selectedLanguage == com.example.core.ai.AgentLanguage.ENGLISH
+        if (cleaned.isEmpty()) {
+            _toastMessage.value = if (isEn) "Please enter a valid Gemini API key." else "অনুগ্রহ করে একটি বৈধ Gemini API Key লিখুন।"
+            return
+        }
+        ApiKeySecureVault.saveGeminiApiKey(getApplication(), cleaned)
+        _toastMessage.value = if (isEn) {
+            "Gemini API key saved securely."
+        } else {
+            "Gemini API Key নিরাপদভাবে সংরক্ষিত হয়েছে।"
+        }
+    }
+
+    fun clearGeminiApiKey() {
+        ApiKeySecureVault.clearGeminiApiKey(getApplication())
+        val isEn = WakeWordStateHolder.uiState.value.selectedLanguage == com.example.core.ai.AgentLanguage.ENGLISH
+        _toastMessage.value = if (isEn) {
+            "Saved Gemini API key removed."
+        } else {
+            "সংরক্ষিত Gemini API Key মুছে ফেলা হয়েছে।"
         }
     }
 
@@ -407,12 +444,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _chatSendState.value = ChatSendState.Error("উত্তর আসতে বেশি সময় লাগছে — আবার চেষ্টা করুন।")
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: AiNotConfiguredException) {
+                Log.w(TAG, "AI backend not configured for chat", e)
+                _chatSendState.value = ChatSendState.Error(localizedMissingKeyMessage())
+            } catch (e: DirectGeminiApiException) {
+                Log.e(TAG, "Direct Gemini chat failed HTTP ${e.httpCode}", e)
+                _chatSendState.value = ChatSendState.Error(mapDirectApiError(e))
             } catch (e: Exception) {
                 Log.e(TAG, "Chat AI request failed", e)
-                _chatSendState.value = ChatSendState.Error(
-                    e.localizedMessage?.let { "AI সংযোগ ত্রুটি: $it" }
-                        ?: "AI সার্ভিসে সংযোগ করা যায়নি।"
-                )
+                _chatSendState.value = ChatSendState.Error(mapFriendlyAiError(e, isReport = false))
             }
         }
     }
@@ -435,12 +475,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _reportAiState.value = ReportAiState.Error("রিপোর্ট তৈরি করতে সময় শেষ হয়েছে।")
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: AiNotConfiguredException) {
+                Log.w(TAG, "AI backend not configured for report", e)
+                _reportAiState.value = ReportAiState.Error(localizedMissingKeyMessage())
+            } catch (e: DirectGeminiApiException) {
+                Log.e(TAG, "Direct Gemini report failed HTTP ${e.httpCode}", e)
+                _reportAiState.value = ReportAiState.Error(mapDirectApiError(e))
             } catch (e: Exception) {
                 Log.e(TAG, "Report AI failed", e)
-                _reportAiState.value = ReportAiState.Error(
-                    e.localizedMessage?.let { "রিপোর্ট ত্রুটি: $it" } ?: "রিপোর্ট তৈরি ব্যর্থ হয়েছে।"
-                )
+                _reportAiState.value = ReportAiState.Error(mapFriendlyAiError(e, isReport = true))
             }
+        }
+    }
+
+    private fun localizedMissingKeyMessage(): String =
+        appStringsFor(WakeWordStateHolder.uiState.value.selectedLanguage).aiKeyMissingHelpMessage
+
+    private fun mapDirectApiError(e: DirectGeminiApiException): String {
+        val strings = appStringsFor(WakeWordStateHolder.uiState.value.selectedLanguage)
+        return if (e.httpCode == 401 || e.httpCode == 403 || e.httpCode == 400) {
+            strings.aiKeyInvalidError
+        } else {
+            SecretRedactor.redact("AI সংযোগ ত্রুটি: ${e.message}")
+        }
+    }
+
+    private fun mapFriendlyAiError(e: Exception, isReport: Boolean): String {
+        val msg = e.message.orEmpty()
+        if (msg.contains("FirebaseApp", ignoreCase = true) && msg.contains("not initialized", ignoreCase = true)) {
+            return localizedMissingKeyMessage()
+        }
+        val clean = SecretRedactor.redact(e.localizedMessage.orEmpty())
+        return if (isReport) {
+            if (clean.isNotBlank()) "রিপোর্ট ত্রুটি: $clean" else "রিপোর্ট তৈরি ব্যর্থ হয়েছে।"
+        } else {
+            if (clean.isNotBlank()) "AI সংযোগ ত্রুটি: $clean" else "AI সার্ভিসে সংযোগ করা যায়নি।"
         }
     }
 

@@ -32,9 +32,9 @@ class OverlayAndLocalizationTest {
     }
 
     @Test
-    fun agentStatus_containsAllFiveRequiredStates() {
+    fun agentStatus_containsAllSixRequiredStates() {
         val names = AgentStatus.entries.map { it.name }.toSet()
-        assertEquals(setOf("IDLE", "LISTENING", "PROCESSING", "SPEAKING", "CRITICAL"), names)
+        assertEquals(setOf("IDLE", "LISTENING", "PROCESSING", "SPEAKING", "PAUSED", "CRITICAL"), names)
     }
 
     @Test

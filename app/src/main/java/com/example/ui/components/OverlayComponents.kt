@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,9 +26,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,14 +41,20 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -53,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import com.example.core.ai.AgentIdentityConfig
 import com.example.core.ai.AgentLanguage
 import com.example.core.overlay.AgentStatus
+import com.example.core.overlay.ScreenFinding
 import com.example.core.overlay.SubAgentNode
 import com.example.core.overlay.ThoughtLog
 import com.example.ui.theme.DemoSafeGreen
@@ -73,6 +86,7 @@ fun statusColorFor(status: AgentStatus): Color = when (status) {
     AgentStatus.LISTENING -> NeonCyan
     AgentStatus.PROCESSING -> UncertainAmber
     AgentStatus.SPEAKING -> DemoSafeGreen
+    AgentStatus.PAUSED -> Color(0xFF90A4AE)
     AgentStatus.CRITICAL -> KillSwitchCrimson
 }
 
@@ -98,13 +112,13 @@ fun MainActivationOrb(
 
     Box(
         modifier = modifier
-            .size(72.dp)
+            .size(64.dp)
             .testTag("main_activation_orb"),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(58.dp)
                 .scale(pulseScale)
                 .clip(CircleShape)
                 .background(
@@ -119,7 +133,7 @@ fun MainActivationOrb(
         )
         Box(
             modifier = Modifier
-                .size(46.dp)
+                .size(42.dp)
                 .clip(CircleShape)
                 .background(orbColor.copy(alpha = 0.22f))
                 .border(2.dp, orbColor, CircleShape),
@@ -129,7 +143,7 @@ fun MainActivationOrb(
                 imageVector = Icons.Default.GraphicEq,
                 contentDescription = status.name,
                 tint = orbColor,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -277,13 +291,25 @@ fun OverlayDashboardCard(
     thoughtLogs: List<ThoughtLog>,
     onMinimizeOverlay: (() -> Unit)?,
     onEmergencyStop: () -> Unit,
+    latestFinding: ScreenFinding? = null,
+    isPaused: Boolean = false,
+    isListeningForCorrection: Boolean = false,
+    savedRulesCount: Int = 0,
+    onInspectNow: (() -> Unit)? = null,
+    onPauseWork: (() -> Unit)? = null,
+    onResumeWork: (() -> Unit)? = null,
+    onVoiceInterrupt: (() -> Unit)? = null,
+    onCorrectionFieldFocusChanged: ((Boolean) -> Unit)? = null,
+    onSubmitCorrection: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    val statusText = if (strings.language == AgentLanguage.BENGALI) status.labelBn else status.labelEn
+    val isEn = strings.language == AgentLanguage.ENGLISH
+    val statusText = if (isEn) status.labelEn else status.labelBn
+    var correctionDraft by remember { mutableStateOf("") }
 
     Surface(
-        color = ObsidianBg.copy(alpha = 0.94f),
+        color = ObsidianBg.copy(alpha = 0.95f),
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.5.dp, statusColorFor(status)),
         tonalElevation = 8.dp,
@@ -298,7 +324,7 @@ fun OverlayDashboardCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header with MainActivationOrb
+            // Header with MainActivationOrb + Active App / Rules Count
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -324,11 +350,21 @@ fun OverlayDashboardCard(
                             fontWeight = FontWeight.SemiBold,
                             color = statusColorFor(status)
                         )
+                        if (savedRulesCount > 0) {
+                            Text(
+                                text = if (isEn) "$savedRulesCount active rule(s)" else "$savedRulesCount টি সংশোধন সক্রিয়",
+                                fontSize = 10.sp,
+                                color = NeonCyan
+                            )
+                        }
                     }
                 }
                 if (onMinimizeOverlay != null) {
                     IconButton(
-                        onClick = onMinimizeOverlay,
+                        onClick = {
+                            onCorrectionFieldFocusChanged?.invoke(false)
+                            onMinimizeOverlay()
+                        },
                         modifier = Modifier.testTag("minimize_overlay_btn")
                     ) {
                         Icon(
@@ -336,6 +372,206 @@ fun OverlayDashboardCard(
                             contentDescription = strings.hideOverlayDashboard,
                             tint = TextSecondary,
                             modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            // Live Findings Card
+            Surface(
+                color = ObsidianSurface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (latestFinding != null) statusColorFor(status).copy(alpha = 0.7f) else ObsidianBorder
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("overlay_live_findings_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = NeonCyan,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = strings.liveFindingsTitle,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = NeonCyan
+                            )
+                        }
+                        if (latestFinding != null) {
+                            Text(
+                                text = latestFinding.confidenceLabel,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = DemoSafeGreen
+                            )
+                        }
+                    }
+
+                    if (latestFinding != null) {
+                        Text(
+                            text = latestFinding.headline,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = latestFinding.details,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (latestFinding.targetPackage.isNotBlank()) {
+                            Text(
+                                text = "${latestFinding.targetPackage} • ${latestFinding.captureMethod}",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.sp,
+                                color = NeonCyan.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = strings.noFindingsHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+
+            // Interactive Control Row: Inspect/Resume | PAUSE | Mic Interrupt
+            if (onInspectNow != null || onPauseWork != null || onVoiceInterrupt != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (onInspectNow != null || onResumeWork != null) {
+                        Button(
+                            onClick = {
+                                if (isPaused) onResumeWork?.invoke() else onInspectNow?.invoke()
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .height(48.dp)
+                                .testTag("overlay_inspect_or_resume_btn")
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (isPaused) strings.resumeAgentBtn else strings.inspectScreenBtn,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (onPauseWork != null) {
+                        OutlinedButton(
+                            onClick = onPauseWork,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .height(48.dp)
+                                .testTag("overlay_pause_btn")
+                        ) {
+                            Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = strings.pauseAgentBtn,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (onVoiceInterrupt != null) {
+                        Button(
+                            onClick = onVoiceInterrupt,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isListeningForCorrection) UncertainAmber else ObsidianSurfaceElevated,
+                                contentColor = if (isListeningForCorrection) Color.Black else NeonCyan
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("overlay_mic_interrupt_btn")
+                        ) {
+                            Icon(Icons.Default.Mic, contentDescription = strings.micInterruptBtn, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = strings.micInterruptBtn,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Quick Correction Input Box + Apply & Re-Scan
+            if (onSubmitCorrection != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = correctionDraft,
+                        onValueChange = { correctionDraft = it },
+                        placeholder = { Text(strings.quickCorrectionLabel, fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { focusState ->
+                                onCorrectionFieldFocusChanged?.invoke(focusState.isFocused)
+                            }
+                            .testTag("overlay_quick_correction_input")
+                    )
+                    Button(
+                        onClick = {
+                            val text = correctionDraft.trim()
+                            if (text.isNotEmpty()) {
+                                onSubmitCorrection(text)
+                                correctionDraft = ""
+                                onCorrectionFieldFocusChanged?.invoke(false)
+                            }
+                        },
+                        enabled = correctionDraft.isNotBlank(),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("overlay_apply_correction_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Send,
+                            contentDescription = strings.applyCorrectionBtn,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -359,7 +595,7 @@ fun OverlayDashboardCard(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 175.dp),
+                    .heightIn(max = 125.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(subAgents, key = { it.id }) { node ->

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import com.example.core.safety.ApiKeySecureVault
 import com.example.core.safety.SecretRedactor
 import com.example.core.stats.PerformanceSummary
 import com.example.data.local.ChatMessageEntity
@@ -46,24 +47,27 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
-class GeminiOperatorClient {
+class GeminiOperatorClient(
+    private val context: Context? = null,
+    private val directRestClient: DirectGeminiRestClient = DirectGeminiRestClient()
+) {
 
-    private val systemPrompt = content {
-        text(
-            """
-            তুমি 'Help Me Bro' — একজন প্রিমিয়াম, দায়িত্বশীল অ্যান্ড্রয়েড অপারেটর এজেন্ট।
-            তুমি ApexPulse (Quotex চার্ট স্ক্যানার) এবং Quotex ডেমো অ্যাকাউন্ট পরিচালনা ও পর্যবেক্ষণ করতে ব্যবহারকারীকে সাহায্য করো।
+    private val systemPromptText = """
+        তুমি 'Help Me Bro' — একজন প্রিমিয়াম, দায়িত্বশীল অ্যান্ড্রয়েড অপারেটর এজেন্ট।
+        তুমি ApexPulse (Quotex চার্ট স্ক্যানার) এবং Quotex ডেমো অ্যাকাউন্ট পরিচালনা ও পর্যবেক্ষণ করতে ব্যবহারকারীকে সাহায্য করো।
 
-            কঠোর নিয়মাবলি:
-            ১. সবসময় সহজ, পরিষ্কার বাংলায় উত্তর দাও। ব্যবহারকারী বাংলা বা ব্যাংলিশে লিখলেও তুমি বুঝতে পারবে।
-            ২. শুধু ডেমো অ্যাকাউন্ট নিয়েই কাজ করবে। কখনো রিয়েল অ্যাকাউন্টে ট্রেড নেওয়ার পরামর্শ বা নির্দেশনা দেবে না।
-            ৩. পাসওয়ার্ড, API কি বা টোকেন কখনো দেখাতে বা চাইতে পারবে না।
-            ৪. প্রতিটা সিদ্ধান্তের সাথে স্পষ্ট করে জানাবে কোনটা 'নিশ্চিত' আর কোনটা 'অনুমান'।
-            ৫. কোনো স্ক্রিন বা ছবি অস্পষ্ট হলে অনুমান না করে একটা ছোট প্রশ্ন করে থামবে।
-            ৬. যদি ব্যবহারকারী 'Help Me Bro' বলে ডাকে, তাকে 'স্যার', 'বস' বা 'ভাইয়া' বলে সম্বোধন করে শুরু করো: "বলুন, কী আমাকে খুঁজছিলেন?"
-            ৭. ৩০০ ট্রেডের কম হলে অ্যাকুরেসির ওপর অতিরিক্ত নির্ভর না করার সতর্কতা মনে করিয়ে দাও।
-            """.trimIndent()
-        )
+        কঠোর নিয়মাবলি:
+        ১. সবসময় সহজ, পরিষ্কার বাংলায় উত্তর দাও। ব্যবহারকারী বাংলা বা ব্যাংলিশে লিখলেও তুমি বুঝতে পারবে।
+        ২. শুধু ডেমো অ্যাকাউন্ট নিয়েই কাজ করবে। কখনো রিয়েল অ্যাকাউন্টে ট্রেড নেওয়ার পরামর্শ বা নির্দেশনা দেবে না।
+        ৩. পাসওয়ার্ড, API কি বা টোকেন কখনো দেখাতে বা চাইতে পারবে না।
+        ৪. প্রতিটা সিদ্ধান্তের সাথে স্পষ্ট করে জানাবে কোনটা 'নিশ্চিত' আর কোনটা 'অনুমান'।
+        ৫. কোনো স্ক্রিন বা ছবি অস্পষ্ট হলে অনুমান না করে একটা ছোট প্রশ্ন করে থামবে।
+        ৬. যদি ব্যবহারকারী 'Help Me Bro' বলে ডাকে, তাকে 'স্যার', 'বস' বা 'ভাইয়া' বলে সম্বোধন করে শুরু করো: "বলুন, কী আমাকে খুঁজছিলেন?"
+        ৭. ৩০০ ট্রেডের কম হলে অ্যাকুরেসির ওপর অতিরিক্ত নির্ভর না করার সতর্কতা মনে করিয়ে দাও।
+    """.trimIndent()
+
+    private val systemPrompt by lazy {
+        content { text(systemPromptText) }
     }
 
     private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
@@ -83,6 +87,16 @@ class GeminiOperatorClient {
 
     private val fallbackModel by lazy {
         createModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
+    }
+
+    private fun canUseFirebase(): Boolean {
+        val ctx = context ?: return false
+        return FirebaseSafetyGuard.isFirebaseAvailable(ctx)
+    }
+
+    private fun savedUserApiKey(): String? {
+        val ctx = context ?: return null
+        return ApiKeySecureVault.getGeminiApiKey(ctx)
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -123,6 +137,80 @@ class GeminiOperatorClient {
         statusContextBn: String,
         onPartialUpdate: (String) -> Unit
     ): String {
+        val wakeNote = if (HelpMeBroWakeWordDetector.matches(userText)) {
+            "ব্যবহারকারী ওয়েক-ওয়ার্ডে ডেকেছেন — প্রথমে '${HelpMeBroWakeWordDetector.buildGreeting(salutation)}' লিখে তারপর উত্তর দাও।"
+        } else ""
+
+        val promptText = buildString {
+            appendLine("[বর্তমান এজেন্ট অবস্থা: $statusContextBn]")
+            if (wakeNote.isNotBlank()) appendLine(wakeNote)
+            if (attachedBitmap != null) {
+                appendLine("ব্যবহারকারী একটি ছবি/স্ক্রিনশট পাঠিয়েছেন। কী দেখা যাচ্ছে, এটি ডেমো নাকি রিয়েল নাকি অস্পষ্ট, এবং নিশ্চিত/অনুমান আলাদা করে সহজ বাংলায় ব্যাখ্যা করো।")
+            }
+            append(SecretRedactor.redact(userText.ifBlank { "এই স্ক্রিনশটটি দেখে সহজ বাংলায় ব্যাখ্যা করো।" }))
+        }
+
+        val userApiKey = savedUserApiKey()
+        if (!canUseFirebase()) {
+            if (userApiKey != null) {
+                val reply = directRestClient.streamChat(
+                    apiKey = userApiKey,
+                    systemPromptText = systemPromptText,
+                    historyMessages = historyMessages,
+                    userPromptText = promptText,
+                    attachedBitmap = attachedBitmap,
+                    onPartialUpdate = onPartialUpdate
+                )
+                return reply.ifBlank {
+                    "দুঃখিত, মডেল থেকে কোনো উত্তর আসেনি। অনুগ্রহ করে আবার চেষ্টা করুন।"
+                }
+            }
+            throw AiNotConfiguredException()
+        }
+
+        return try {
+            streamChatViaFirebase(
+                historyMessages = historyMessages,
+                userText = userText,
+                attachedBitmap = attachedBitmap,
+                wakeNote = wakeNote,
+                statusContextBn = statusContextBn,
+                promptText = promptText,
+                onPartialUpdate = onPartialUpdate
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (userApiKey != null && isFirebaseConfigOrAppCheckFailure(e)) {
+                Log.w(TAG, "Firebase AI unavailable/uninitialized; routing via saved Gemini API key", e)
+                val reply = directRestClient.streamChat(
+                    apiKey = userApiKey,
+                    systemPromptText = systemPromptText,
+                    historyMessages = historyMessages,
+                    userPromptText = promptText,
+                    attachedBitmap = attachedBitmap,
+                    onPartialUpdate = onPartialUpdate
+                )
+                return reply.ifBlank {
+                    "দুঃখিত, মডেল থেকে কোনো উত্তর আসেনি। অনুগ্রহ করে আবার চেষ্টা করুন।"
+                }
+            }
+            if (isFirebaseUninitializedError(e)) {
+                throw AiNotConfiguredException()
+            }
+            throw e
+        }
+    }
+
+    private suspend fun streamChatViaFirebase(
+        historyMessages: List<ChatMessageEntity>,
+        userText: String,
+        attachedBitmap: Bitmap?,
+        wakeNote: String,
+        statusContextBn: String,
+        promptText: String,
+        onPartialUpdate: (String) -> Unit
+    ): String {
         val trimmedHistory: List<Content> = historyMessages
             .takeLast(14)
             .map { msg ->
@@ -132,30 +220,16 @@ class GeminiOperatorClient {
                 }
             }
 
-        val wakeNote = if (HelpMeBroWakeWordDetector.matches(userText)) {
-            "ব্যবহারকারী ওয়েক-ওয়ার্ডে ডেকেছেন — প্রথমে '${HelpMeBroWakeWordDetector.buildGreeting(salutation)}' লিখে তারপর উত্তর দাও।"
-        } else ""
-
         val promptContent = content {
             if (attachedBitmap != null) {
                 image(attachedBitmap)
             }
-            text(
-                buildString {
-                    appendLine("[বর্তমান এজেন্ট অবস্থা: $statusContextBn]")
-                    if (wakeNote.isNotBlank()) appendLine(wakeNote)
-                    if (attachedBitmap != null) {
-                        appendLine("ব্যবহারকারী একটি ছবি/স্ক্রিনশট পাঠিয়েছেন। কী দেখা যাচ্ছে, এটি ডেমো নাকি রিয়েল নাকি অস্পষ্ট, এবং নিশ্চিত/অনুমান আলাদা করে সহজ বাংলায় ব্যাখ্যা করো।")
-                    }
-                    append(SecretRedactor.redact(userText.ifBlank { "এই স্ক্রিনশটটি দেখে সহজ বাংলায় ব্যাখ্যা করো।" }))
-                }
-            )
+            text(promptText)
         }
 
         return runWithFallback { model ->
             val buffer = StringBuilder()
             val stream = if (attachedBitmap != null) {
-                // Include recent text context inline when sending image + prompt
                 val historyContext = trimmedHistory.takeLast(6).joinToString("\n") { c ->
                     "${c.role}: ${c.parts.joinToString { it.toString() }.take(180)}"
                 }
@@ -215,14 +289,53 @@ class GeminiOperatorClient {
             শেষে অবশ্যই স্পষ্ট করে লেখো কোনটি 'নিশ্চিত' তথ্য আর কোনটি 'অনুমান' / সতর্কতা।
         """.trimIndent()
 
-        return runWithFallback { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) buffer.append(delta)
+        val userApiKey = savedUserApiKey()
+        if (!canUseFirebase()) {
+            if (userApiKey != null) {
+                return directRestClient.streamTextPrompt(
+                    apiKey = userApiKey,
+                    systemPromptText = systemPromptText,
+                    promptText = prompt
+                )
             }
-            buffer.toString()
+            throw AiNotConfiguredException()
         }
+
+        return try {
+            runWithFallback { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) buffer.append(delta)
+                }
+                buffer.toString()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (userApiKey != null && isFirebaseConfigOrAppCheckFailure(e)) {
+                return directRestClient.streamTextPrompt(
+                    apiKey = userApiKey,
+                    systemPromptText = systemPromptText,
+                    promptText = prompt
+                )
+            }
+            if (isFirebaseUninitializedError(e)) {
+                throw AiNotConfiguredException()
+            }
+            throw e
+        }
+    }
+
+    private fun isFirebaseUninitializedError(e: Exception): Boolean {
+        val msg = e.message.orEmpty()
+        return msg.contains("FirebaseApp", ignoreCase = true) &&
+            msg.contains("not initialized", ignoreCase = true)
+    }
+
+    private fun isFirebaseConfigOrAppCheckFailure(e: Exception): Boolean {
+        val msg = e.message.orEmpty().lowercase()
+        return isFirebaseUninitializedError(e) || "app check" in msg || "firebase" in msg
     }
 
     suspend fun loadSafeBitmapFromUri(context: Context, uri: Uri, maxDimPx: Int = 1024): Bitmap? =
@@ -245,4 +358,207 @@ class GeminiOperatorClient {
                 null
             }
         }
+
+    data class ScreenInspectionOutput(
+        val headline: String,
+        val details: String,
+        val spokenAnnouncement: String,
+        val confidenceLabel: String
+    )
+
+    private val screenInspectionSchema by lazy {
+        com.google.firebase.ai.type.Schema.obj(
+            properties = mapOf(
+                "headline" to com.google.firebase.ai.type.Schema.string(
+                    description = "Short 1-line finding title such as 'সাপোর্ট জোন চিহ্নিত করলাম'"
+                ),
+                "details" to com.google.firebase.ai.type.Schema.string(
+                    description = "2-3 concise points explaining what is visible on screen and any risks"
+                ),
+                "spokenAnnouncement" to com.google.firebase.ai.type.Schema.string(
+                    description = "Natural 1-sentence spoken update for TextToSpeech"
+                ),
+                "confidenceLabel" to com.google.firebase.ai.type.Schema.string(
+                    description = "Either 'নিশ্চিত' or 'অনুমান' (or 'CERTAIN' / 'ASSUMPTION' in English)"
+                )
+            )
+        )
+    }
+
+    private val screenInspectionRestSchema by lazy {
+        org.json.JSONObject().apply {
+            put("type", "object")
+            put(
+                "properties",
+                org.json.JSONObject()
+                    .put("headline", org.json.JSONObject().put("type", "string"))
+                    .put("details", org.json.JSONObject().put("type", "string"))
+                    .put("spokenAnnouncement", org.json.JSONObject().put("type", "string"))
+                    .put("confidenceLabel", org.json.JSONObject().put("type", "string"))
+            )
+            put(
+                "required",
+                org.json.JSONArray()
+                    .put("headline")
+                    .put("details")
+                    .put("spokenAnnouncement")
+                    .put("confidenceLabel")
+            )
+        }
+    }
+
+    suspend fun inspectScreenMultimodal(
+        packageName: String,
+        visibleTexts: List<String>,
+        screenshotBitmap: Bitmap?,
+        correctionRules: List<String>,
+        extraUserPrompt: String?,
+        language: AgentLanguage
+    ): ScreenInspectionOutput {
+        val langInstruction = if (language == AgentLanguage.ENGLISH) {
+            "Respond in clear, concise English."
+        } else {
+            "সবসময় সহজ, স্পষ্ট বাংলায় উত্তর দাও।"
+        }
+        val rulesBlock = if (correctionRules.isEmpty()) {
+            "None"
+        } else {
+            correctionRules.joinToString("\n") { "- ${SecretRedactor.redact(it)}" }
+        }
+        val textPreview = visibleTexts.take(40).joinToString(" | ").ifBlank { "No UI texts captured" }
+        val userPromptText = buildString {
+            appendLine(langInstruction)
+            appendLine("Active app package: ${packageName.ifBlank { "unknown" }}")
+            appendLine("Saved user correction rules (STRICT PRIORITY — obey these overrides):")
+            appendLine(rulesBlock)
+            if (!extraUserPrompt.isNullOrBlank()) {
+                appendLine("Immediate user instruction / correction: ${SecretRedactor.redact(extraUserPrompt)}")
+            }
+            appendLine("Visible UI texts (password fields redacted): $textPreview")
+            appendLine(
+                if (screenshotBitmap != null) {
+                    "Analyze the attached live screenshot together with the UI text and correction rules."
+                } else {
+                    "Analyze based on the UI text and correction rules (no bitmap captured on this step)."
+                }
+            )
+        }
+
+        val userApiKey = savedUserApiKey()
+        if (!canUseFirebase()) {
+            if (userApiKey != null) {
+                val rawJson = directRestClient.generateStructuredJson(
+                    apiKey = userApiKey,
+                    systemPromptText = systemPromptText,
+                    userPromptText = userPromptText,
+                    attachedBitmap = screenshotBitmap,
+                    jsonSchema = screenInspectionRestSchema
+                )
+                return parseScreenInspectionOutput(rawJson, language)
+            }
+            throw AiNotConfiguredException()
+        }
+
+        return try {
+            val primaryJsonModel = Firebase.ai.generativeModel(
+                modelName = "gemini-4-hydrogen",
+                systemInstruction = systemPrompt,
+                generationConfig = generationConfig {
+                    responseMimeType = "application/json"
+                    responseSchema = screenInspectionSchema
+                    maxOutputTokens = 4096
+                    thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+                }
+            )
+            val fallbackJsonModel = Firebase.ai.generativeModel(
+                modelName = "gemini-3.5-flash-lite",
+                systemInstruction = systemPrompt,
+                generationConfig = generationConfig {
+                    responseMimeType = "application/json"
+                    responseSchema = screenInspectionSchema
+                    maxOutputTokens = 4096
+                    thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+                }
+            )
+
+            val rawJson = try {
+                withTimeout(PRIMARY_TIMEOUT_MS) {
+                    streamInspectionModel(primaryJsonModel, screenshotBitmap, userPromptText)
+                }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                withTimeout(FALLBACK_TIMEOUT_MS) {
+                    streamInspectionModel(fallbackJsonModel, screenshotBitmap, userPromptText)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isTransientAiFailure(e)) throw e
+                withTimeout(FALLBACK_TIMEOUT_MS) {
+                    streamInspectionModel(fallbackJsonModel, screenshotBitmap, userPromptText)
+                }
+            }
+            parseScreenInspectionOutput(rawJson, language)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (userApiKey != null && isFirebaseConfigOrAppCheckFailure(e)) {
+                val rawJson = directRestClient.generateStructuredJson(
+                    apiKey = userApiKey,
+                    systemPromptText = systemPromptText,
+                    userPromptText = userPromptText,
+                    attachedBitmap = screenshotBitmap,
+                    jsonSchema = screenInspectionRestSchema
+                )
+                return parseScreenInspectionOutput(rawJson, language)
+            }
+            if (isFirebaseUninitializedError(e)) {
+                throw AiNotConfiguredException()
+            }
+            throw e
+        }
+    }
+
+    private suspend fun streamInspectionModel(
+        model: GenerativeModel,
+        bitmap: Bitmap?,
+        promptText: String
+    ): String {
+        val reqContent = content {
+            if (bitmap != null) image(bitmap)
+            text(promptText)
+        }
+        val buffer = StringBuilder()
+        model.generateContentStream(reqContent).collect { chunk ->
+            val delta = chunk.text
+            if (!delta.isNullOrEmpty()) buffer.append(delta)
+        }
+        return buffer.toString()
+    }
+
+    private fun parseScreenInspectionOutput(rawJson: String, language: AgentLanguage): ScreenInspectionOutput {
+        val fallbackHeadline = if (language == AgentLanguage.ENGLISH) "Screen inspected" else "স্ক্রিন পর্যবেক্ষণ সম্পন্ন"
+        val fallbackCertainty = if (language == AgentLanguage.ENGLISH) "ASSUMPTION" else "অনুমান"
+        return try {
+            val obj = org.json.JSONObject(rawJson)
+            val headline = SecretRedactor.redact(obj.optString("headline", fallbackHeadline).ifBlank { fallbackHeadline })
+            val details = SecretRedactor.redact(obj.optString("details", "").ifBlank { headline })
+            val spoken = SecretRedactor.redact(obj.optString("spokenAnnouncement", headline).ifBlank { headline })
+            val conf = SecretRedactor.redact(obj.optString("confidenceLabel", fallbackCertainty).ifBlank { fallbackCertainty })
+            ScreenInspectionOutput(
+                headline = headline,
+                details = details,
+                spokenAnnouncement = spoken,
+                confidenceLabel = conf
+            )
+        } catch (_: Exception) {
+            val cleaned = SecretRedactor.redact(rawJson.trim()).ifBlank { fallbackHeadline }
+            ScreenInspectionOutput(
+                headline = cleaned.take(72),
+                details = cleaned,
+                spokenAnnouncement = cleaned.take(140),
+                confidenceLabel = fallbackCertainty
+            )
+        }
+    }
 }

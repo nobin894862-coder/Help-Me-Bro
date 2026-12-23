@@ -60,6 +60,9 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
+    private var onBargeInSpeechDetected: (() -> Unit)? = null
+    private var onBargeInResult: ((String) -> Unit)? = null
+    private var onTtsCompletedCallback: (() -> Unit)? = null
 
     init {
         initTts()
@@ -77,11 +80,13 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
 
                         override fun onDone(utteranceId: String?) {
                             _uiState.value = _uiState.value.copy(status = VoiceStatus.IDLE)
+                            onTtsCompletedCallback?.invoke()
                         }
 
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
                             _uiState.value = _uiState.value.copy(status = VoiceStatus.IDLE)
+                            onTtsCompletedCallback?.invoke()
                         }
                     })
                     _uiState.value = _uiState.value.copy(isTtsReady = true)
@@ -165,6 +170,19 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
         }
     }
 
+    fun startBargeInListening(
+        onSpeechDetected: () -> Unit,
+        onCorrectionTranscript: (String) -> Unit
+    ) {
+        onBargeInSpeechDetected = onSpeechDetected
+        onBargeInResult = onCorrectionTranscript
+        startListening()
+    }
+
+    fun setOnTtsCompletedListener(listener: (() -> Unit)?) {
+        onTtsCompletedCallback = listener
+    }
+
     fun speak(text: String, force: Boolean = false) {
         if ((!_uiState.value.speakRepliesEnabled && !force) || !_uiState.value.isTtsReady) return
         val cleanText = text
@@ -214,7 +232,10 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
             _uiState.value = _uiState.value.copy(status = VoiceStatus.LISTENING, errorMessageBn = null)
         }
 
-        override fun onBeginningOfSpeech() = Unit
+        override fun onBeginningOfSpeech() {
+            onBargeInSpeechDetected?.invoke()
+        }
+
         override fun onRmsChanged(rmsdB: Float) = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
 
@@ -233,6 +254,8 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "নেটওয়ার্ক সমস্যায় ভয়েস পড়া যায়নি।"
                 else -> "ভয়েস ইনপুট সাময়িকভাবে ব্যর্থ হয়েছে।"
             }
+            onBargeInSpeechDetected = null
+            onBargeInResult = null
             _uiState.value = _uiState.value.copy(
                 status = VoiceStatus.ERROR,
                 partialTranscript = "",
@@ -246,8 +269,15 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
                 ?.trim()
                 .orEmpty()
             _uiState.value = _uiState.value.copy(status = VoiceStatus.IDLE, partialTranscript = "")
+            val bargeInHandler = onBargeInResult
+            onBargeInSpeechDetected = null
+            onBargeInResult = null
             if (text.isNotBlank()) {
-                _transcripts.tryEmit(text)
+                if (bargeInHandler != null) {
+                    bargeInHandler(text)
+                } else {
+                    _transcripts.tryEmit(text)
+                }
             }
         }
 
@@ -257,6 +287,7 @@ class AndroidVoiceManager(private val context: Context) : VoiceInputProvider {
                 ?.trim()
                 .orEmpty()
             if (partial.isNotBlank()) {
+                onBargeInSpeechDetected?.invoke()
                 _uiState.value = _uiState.value.copy(partialTranscript = partial)
             }
         }

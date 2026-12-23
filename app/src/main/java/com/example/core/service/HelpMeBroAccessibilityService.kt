@@ -4,15 +4,27 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Path
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.core.agent.ScreenSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
+data class ScreenVisualFrame(
+    val snapshot: ScreenSnapshot,
+    val bitmap: Bitmap?,
+    val captureMethod: String,
+    val capturedAtMs: Long = System.currentTimeMillis()
+)
 
 object AccessibilityBridge {
     private val _isConnected = MutableStateFlow(false)
@@ -20,6 +32,9 @@ object AccessibilityBridge {
 
     private val _latestSnapshot = MutableStateFlow<ScreenSnapshot?>(null)
     val latestSnapshot: StateFlow<ScreenSnapshot?> = _latestSnapshot.asStateFlow()
+
+    private val _latestVisualFrame = MutableStateFlow<ScreenVisualFrame?>(null)
+    val latestVisualFrame: StateFlow<ScreenVisualFrame?> = _latestVisualFrame.asStateFlow()
 
     @Volatile
     private var serviceRef: HelpMeBroAccessibilityService? = null
@@ -38,8 +53,41 @@ object AccessibilityBridge {
         _latestSnapshot.value = snapshot
     }
 
+    fun publishVisualFrame(frame: ScreenVisualFrame) {
+        _latestSnapshot.value = frame.snapshot
+        _latestVisualFrame.value = frame
+    }
+
     fun requestImmediateScreenRead(): ScreenSnapshot? {
         return serviceRef?.captureCurrentScreen()
+    }
+
+    fun requestVisualFrame(maxDimPx: Int = 1080, onResult: (ScreenVisualFrame?) -> Unit) {
+        val service = serviceRef
+        if (service == null) {
+            onResult(null)
+            return
+        }
+        service.captureVisualFrame(maxDimPx) { frame ->
+            if (frame != null) {
+                publishVisualFrame(frame)
+            }
+            onResult(frame)
+        }
+    }
+
+    suspend fun captureVisualFrameSuspend(maxDimPx: Int = 1080): ScreenVisualFrame? {
+        val service = serviceRef ?: return _latestVisualFrame.value
+        return suspendCancellableCoroutine { cont ->
+            service.captureVisualFrame(maxDimPx) { frame ->
+                if (frame != null) {
+                    publishVisualFrame(frame)
+                }
+                if (cont.isActive) {
+                    cont.resume(frame)
+                }
+            }
+        }
     }
 
     fun performSafeTap(x: Float, y: Float): Boolean {
@@ -97,6 +145,95 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
             visibleTexts = collected.distinct().take(60),
             isSimulated = false
         )
+    }
+
+    fun captureVisualFrame(maxDimPx: Int = 1080, onComplete: (ScreenVisualFrame?) -> Unit) {
+        val snapshot = captureCurrentScreen() ?: ScreenSnapshot(
+            packageName = rootInActiveWindow?.packageName?.toString().orEmpty(),
+            visibleTexts = emptyList(),
+            isSimulated = false
+        )
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onComplete(
+                ScreenVisualFrame(
+                    snapshot = snapshot,
+                    bitmap = null,
+                    captureMethod = "UI_TREE_ONLY"
+                )
+            )
+            return
+        }
+
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        var softwareBitmap: Bitmap? = null
+                        try {
+                            val hwBitmap = Bitmap.wrapHardwareBuffer(
+                                screenshot.hardwareBuffer,
+                                screenshot.colorSpace
+                            )
+                            if (hwBitmap != null) {
+                                val copied = hwBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                hwBitmap.recycle()
+                                softwareBitmap = downscaleBitmap(copied, maxDimPx)
+                                if (softwareBitmap !== copied) {
+                                    copied.recycle()
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Failed converting Accessibility screenshot buffer", e)
+                        } finally {
+                            try {
+                                screenshot.hardwareBuffer.close()
+                            } catch (_: Exception) {
+                            }
+                        }
+                        onComplete(
+                            ScreenVisualFrame(
+                                snapshot = snapshot,
+                                bitmap = softwareBitmap,
+                                captureMethod = if (softwareBitmap != null) "ACCESSIBILITY_SCREEN_CAPTURE" else "UI_TREE_ONLY"
+                            )
+                        )
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        Log.w(TAG, "Accessibility takeScreenshot failed with errorCode=$errorCode; falling back to UI tree")
+                        onComplete(
+                            ScreenVisualFrame(
+                                snapshot = snapshot,
+                                bitmap = null,
+                                captureMethod = "UI_TREE_FALLBACK_$errorCode"
+                            )
+                        )
+                    }
+                }
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Accessibility takeScreenshot exception; falling back to UI tree", e)
+            onComplete(
+                ScreenVisualFrame(
+                    snapshot = snapshot,
+                    bitmap = null,
+                    captureMethod = "UI_TREE_ONLY"
+                )
+            )
+        }
+    }
+
+    private fun downscaleBitmap(source: Bitmap, maxDimPx: Int): Bitmap {
+        val w = source.width
+        val h = source.height
+        if (w <= maxDimPx && h <= maxDimPx) return source
+        val scale = maxDimPx.toFloat() / maxOf(w, h).toFloat()
+        val targetW = (w * scale).toInt().coerceAtLeast(1)
+        val targetH = (h * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(source, targetW, targetH, true)
     }
 
     private fun collectSafeTexts(

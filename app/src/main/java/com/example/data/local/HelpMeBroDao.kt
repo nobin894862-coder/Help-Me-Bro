@@ -37,4 +37,19 @@ interface HelpMeBroDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveSettings(settings: AgentSettingsEntity)
+
+    @Query("SELECT * FROM agent_correction_rules ORDER BY createdAt DESC")
+    fun observeCorrectionRules(): Flow<List<AgentCorrectionRuleEntity>>
+
+    @Query("SELECT * FROM agent_correction_rules WHERE isEnabled = 1 AND (targetPackage = '' OR targetPackage = :pkg) ORDER BY createdAt DESC")
+    suspend fun getActiveCorrectionRulesForPackage(pkg: String): List<AgentCorrectionRuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCorrectionRule(rule: AgentCorrectionRuleEntity): Long
+
+    @Query("UPDATE agent_correction_rules SET isEnabled = :enabled WHERE id = :id")
+    suspend fun setCorrectionRuleEnabled(id: Long, enabled: Boolean)
+
+    @Query("DELETE FROM agent_correction_rules WHERE id = :id")
+    suspend fun deleteCorrectionRule(id: Long)
 }

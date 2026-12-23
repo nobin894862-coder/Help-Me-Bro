@@ -78,4 +78,34 @@ class HelpMeBroRepository(private val dao: HelpMeBroDao) {
     suspend fun clearChat() {
         dao.clearChatMessages()
     }
+
+    val correctionRules: Flow<List<AgentCorrectionRuleEntity>> = dao.observeCorrectionRules()
+
+    suspend fun getActiveCorrectionRulesForPackage(targetPackage: String): List<AgentCorrectionRuleEntity> {
+        return dao.getActiveCorrectionRulesForPackage(targetPackage.trim())
+    }
+
+    suspend fun addCorrectionRule(
+        correctionText: String,
+        targetPackage: String = ""
+    ): Long {
+        val cleaned = SecretRedactor.redact(correctionText.trim())
+        if (cleaned.isBlank()) return -1L
+        return dao.insertCorrectionRule(
+            AgentCorrectionRuleEntity(
+                targetPackage = targetPackage.trim(),
+                correctionText = cleaned,
+                isEnabled = true,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun toggleCorrectionRule(id: Long, enabled: Boolean) {
+        dao.setCorrectionRuleEnabled(id, enabled)
+    }
+
+    suspend fun deleteCorrectionRule(id: Long) {
+        dao.deleteCorrectionRule(id)
+    }
 }

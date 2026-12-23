@@ -17,8 +17,10 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+        val firebaseReady = FirebaseSafetyGuard.ensureFirebaseInitialized(context)
+        if (!firebaseReady || !FirebaseSafetyGuard.isFirebaseAvailable(context)) {
+            Log.i(TAG, "Firebase not configured on this build; skipping App Check setup.")
+            return
         }
 
         if (BuildConfig.DEBUG) {
@@ -63,6 +65,6 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             }
         }
     } catch (e: Exception) {
-        Log.e(TAG, "Failed to initialize Firebase App Check", e)
+        Log.e(TAG, "Failed to initialize Firebase App Check safely", e)
     }
 }

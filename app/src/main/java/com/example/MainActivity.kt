@@ -107,8 +107,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Mandatory AppSecurityManager & Firebase App Check wiring BEFORE UI.
+        // STEP 1: Mandatory AppSecurityManager, Secure API Vault, Collaborative Coordinator & Firebase App Check wiring BEFORE UI.
         AppSecurityManager.init(this)
+        com.example.core.safety.ApiKeySecureVault.init(this)
+        com.example.core.overlay.CollaborativeInspectionCoordinator.init(this)
         configureAppCheck(this, intent)
         AgentForegroundService.ensureNotificationChannels(this)
         WakeWordForegroundService.ensureNotificationChannel(this)
@@ -155,6 +157,8 @@ fun HelpMeBroApp(
     val dailyReminderEnabled by vm.dailyReminderEnabled.collectAsStateWithLifecycle()
     val isAccessibilityConnected by vm.isAccessibilityConnected.collectAsStateWithLifecycle()
     val toastMessage by vm.toastMessage.collectAsStateWithLifecycle()
+    val hasConfiguredApiKey by vm.hasConfiguredApiKey.collectAsStateWithLifecycle()
+    val maskedApiKeyPreview by vm.maskedApiKeyPreview.collectAsStateWithLifecycle()
 
     val assistantConfig by assistantVm.config.collectAsStateWithLifecycle()
     val guardedMessages by assistantVm.guardedMessages.collectAsStateWithLifecycle()
@@ -450,6 +454,11 @@ fun HelpMeBroApp(
                             onOpenVoiceMemo = { currentSubScreen = "VOICE_MEMO" },
                             onOpenSocialEngagement = { currentSubScreen = "SOCIAL" },
                             onOpenNumberIntelligence = { currentSubScreen = "NUMBER_INTELLIGENCE" },
+                            isFirebaseReady = vm.isFirebaseAiReady(),
+                            hasConfiguredApiKey = hasConfiguredApiKey,
+                            maskedApiKeyPreview = maskedApiKeyPreview,
+                            onSaveGeminiApiKey = vm::saveGeminiApiKey,
+                            onClearGeminiApiKey = vm::clearGeminiApiKey,
                             modifier = Modifier.weight(1f)
                         )
                     } else {

@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Language
@@ -37,8 +38,11 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Rule
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -73,6 +77,7 @@ import com.example.core.ai.LocalWakeWordEngine
 import com.example.core.ai.OfflineAvailabilityResult
 import com.example.core.ai.WakeWordListenStatus
 import com.example.core.ai.WakeWordStateHolder
+import com.example.core.overlay.CollaborativeInspectionCoordinator
 import com.example.core.overlay.OverlayAgentHub
 import com.example.core.service.HelpMeBroOverlayService
 import com.example.core.service.WakeWordForegroundService
@@ -96,6 +101,10 @@ fun Step1WakeWordScreen(
     val subAgents by OverlayAgentHub.subAgents.collectAsStateWithLifecycle()
     val thoughtLogs by OverlayAgentHub.thoughtLogs.collectAsStateWithLifecycle()
     val isOverlayVisible by OverlayAgentHub.isOverlayVisible.collectAsStateWithLifecycle()
+    val latestFinding by OverlayAgentHub.latestFinding.collectAsStateWithLifecycle()
+    val isPausedByUser by OverlayAgentHub.isPausedByUser.collectAsStateWithLifecycle()
+    val isListeningForCorrection by OverlayAgentHub.isListeningForCorrection.collectAsStateWithLifecycle()
+    val savedCorrections by OverlayAgentHub.savedCorrections.collectAsStateWithLifecycle()
 
     val strings = LocalAppStrings.current
     val isEn = strings.language == AgentLanguage.ENGLISH
@@ -114,6 +123,7 @@ fun Step1WakeWordScreen(
 
     LaunchedEffect(Unit) {
         WakeWordStateHolder.initLanguage(context)
+        CollaborativeInspectionCoordinator.init(context)
     }
 
     val micGranted = remember(resumeTick) {
@@ -491,6 +501,34 @@ fun Step1WakeWordScreen(
                     status = agentStatus,
                     subAgents = subAgents,
                     thoughtLogs = thoughtLogs,
+                    latestFinding = latestFinding,
+                    isPaused = isPausedByUser,
+                    isListeningForCorrection = isListeningForCorrection,
+                    savedRulesCount = savedCorrections.count { it.isEnabled },
+                    onInspectNow = {
+                        CollaborativeInspectionCoordinator.inspectCurrentScreen()
+                    },
+                    onPauseWork = {
+                        OverlayAgentHub.interruptCurrentWork(
+                            if (isEn) "Paused by user" else "ব্যবহারকারীর বিরতি"
+                        )
+                    },
+                    onResumeWork = {
+                        OverlayAgentHub.resumeWorkAndScan()
+                    },
+                    onVoiceInterrupt = {
+                        if (!micGranted) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            CollaborativeInspectionCoordinator.triggerVoiceInterruption(context)
+                        }
+                    },
+                    onSubmitCorrection = { correctionText ->
+                        CollaborativeInspectionCoordinator.applyCorrectionAndReEvaluate(
+                            rawCorrection = correctionText,
+                            targetPackage = latestFinding?.targetPackage.orEmpty()
+                        )
+                    },
                     onMinimizeOverlay = null,
                     onEmergencyStop = {
                         WakeWordForegroundService.stop(context)
@@ -498,6 +536,74 @@ fun Step1WakeWordScreen(
                         onShowMessage(strings.overlayNotifStopped)
                     }
                 )
+            }
+        }
+
+        // 2.5 Saved Collaborative Correction Rules (Room-backed)
+        item {
+            SectionCard(
+                title = strings.savedRulesTitle,
+                icon = Icons.Default.Rule
+            ) {
+                if (savedCorrections.isEmpty()) {
+                    Text(
+                        text = strings.noSavedRulesHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    savedCorrections.forEach { rule ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = rule.correctionText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = if (rule.targetPackage.isBlank()) {
+                                            if (isEn) "Scope: All apps" else "সকল অ্যাপে প্রযোজ্য"
+                                        } else {
+                                            rule.targetPackage
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = rule.isEnabled,
+                                    onCheckedChange = { enabled ->
+                                        CollaborativeInspectionCoordinator.toggleCorrectionRule(rule.id, enabled)
+                                    },
+                                    modifier = Modifier.testTag("toggle_correction_rule_${rule.id}")
+                                )
+                                IconButton(
+                                    onClick = {
+                                        CollaborativeInspectionCoordinator.deleteCorrectionRule(rule.id)
+                                    },
+                                    modifier = Modifier.testTag("delete_correction_rule_${rule.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = strings.aiKeyClearBtn,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

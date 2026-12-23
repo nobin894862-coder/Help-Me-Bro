@@ -54,7 +54,29 @@ data class AppStrings(
     // Overlay Notification & Safety Override
     val overlayNotifListening: String,
     val overlayNotifStopped: String,
-    val emergencyStopLabel: String
+    val emergencyStopLabel: String,
+    // Gemini API Key Settings & Fallback Guidance
+    val aiKeySectionTitle: String,
+    val aiKeySectionSubtitle: String,
+    val aiKeyInputLabel: String,
+    val aiKeySaveBtn: String,
+    val aiKeyClearBtn: String,
+    val aiKeyStatusFirebase: String,
+    val aiKeyStatusPersonal: String,
+    val aiKeyStatusMissing: String,
+    val aiKeyMissingHelpMessage: String,
+    val aiKeyInvalidError: String,
+    // Multimodal Screen Inspection & Collaborative Loop
+    val inspectScreenBtn: String,
+    val pauseAgentBtn: String,
+    val resumeAgentBtn: String,
+    val micInterruptBtn: String,
+    val liveFindingsTitle: String,
+    val noFindingsHint: String,
+    val quickCorrectionLabel: String,
+    val applyCorrectionBtn: String,
+    val savedRulesTitle: String,
+    val noSavedRulesHint: String
 )
 
 val BanglaAppStrings = AppStrings(
@@ -101,7 +123,27 @@ val BanglaAppStrings = AppStrings(
     vaultScreenTitle = "প্রো সিকিউরিটি ভল্ট ও ওনার প্রোফাইল",
     overlayNotifListening = "Help Me Bro Listening",
     overlayNotifStopped = "SYSTEM STOPPED BY SAFETY OVERRIDE",
-    emergencyStopLabel = "EMERGENCY STOP"
+    emergencyStopLabel = "EMERGENCY STOP",
+    aiKeySectionTitle = "Gemini API Key (AI চ্যাট, রাইটার ও রিপোর্ট)",
+    aiKeySectionSubtitle = "Firebase কনফিগার না থাকলে আপনার নিজস্ব Gemini API Key নিরাপদভাবে Encrypted স্টোরেজে রেখে AI চালাতে পারবেন।",
+    aiKeyInputLabel = "Gemini API Key (যেমন: AIza...)",
+    aiKeySaveBtn = "API Key সংরক্ষণ",
+    aiKeyClearBtn = "মুছুন",
+    aiKeyStatusFirebase = "Firebase AI সক্রিয়",
+    aiKeyStatusPersonal = "ব্যক্তিগত API Key সক্রিয়",
+    aiKeyStatusMissing = "API Key যোগ করুন",
+    aiKeyMissingHelpMessage = "AI চালু নেই: অনুগ্রহ করে 'লগ/সেটিংস > সেটিংস ও সেফটি' স্ক্রিনে গিয়ে আপনার Gemini API Key যোগ করুন।",
+    aiKeyInvalidError = "আপনার দেওয়া Gemini API Key-টি সঠিক নয় বা অনুমতি নেই — সেটিংস থেকে আবার যাচাই করুন।",
+    inspectScreenBtn = "স্ক্রিন বিশ্লেষণ",
+    pauseAgentBtn = "PAUSE",
+    resumeAgentBtn = "পুনরায় চালু",
+    micInterruptBtn = "ভয়েস বাধা",
+    liveFindingsTitle = "লাইভ স্ক্রিন ফাইন্ডিংস",
+    noFindingsHint = "যেকোনো অ্যাপ খুলে 'স্ক্রিন বিশ্লেষণ' চাপুন — এজেন্ট স্ক্রিন দেখে মুখে ফলাফল জানাবে।",
+    quickCorrectionLabel = "দ্রুত সংশোধন / নির্দেশনা লিখুন...",
+    applyCorrectionBtn = "প্রয়োগ ও পুনঃযাচাই",
+    savedRulesTitle = "সংরক্ষিত সংশোধন নিয়ম",
+    noSavedRulesHint = "এখনো কোনো সংশোধন নিয়ম সেভ হয়নি। ভুল ধরা পড়লে ভয়েস বা বক্সে লিখুন।"
 )
 
 val EnglishAppStrings = AppStrings(
@@ -148,7 +190,27 @@ val EnglishAppStrings = AppStrings(
     vaultScreenTitle = "Pro Security Vault & Owner Profile",
     overlayNotifListening = "Help Me Bro Listening",
     overlayNotifStopped = "SYSTEM STOPPED BY SAFETY OVERRIDE",
-    emergencyStopLabel = "EMERGENCY STOP"
+    emergencyStopLabel = "EMERGENCY STOP",
+    aiKeySectionTitle = "Gemini API Key (Chat, Writer & Reports)",
+    aiKeySectionSubtitle = "When Firebase is unavailable on this build, securely store your own Gemini API key in EncryptedSharedPreferences.",
+    aiKeyInputLabel = "Gemini API Key (e.g. AIza...)",
+    aiKeySaveBtn = "Save Key",
+    aiKeyClearBtn = "Clear",
+    aiKeyStatusFirebase = "Firebase AI Ready",
+    aiKeyStatusPersonal = "API Key Active",
+    aiKeyStatusMissing = "Not Configured",
+    aiKeyMissingHelpMessage = "AI is not configured yet. Please open Settings and add your Gemini API Key to enable Chat, Writer, and Reports.",
+    aiKeyInvalidError = "Your Gemini API Key appears invalid or unauthorized — please check it in Settings.",
+    inspectScreenBtn = "Inspect Screen",
+    pauseAgentBtn = "PAUSE",
+    resumeAgentBtn = "Resume",
+    micInterruptBtn = "Mic Interrupt",
+    liveFindingsTitle = "Live Screen Findings",
+    noFindingsHint = "Open any app and tap Inspect Screen — the agent reads the screen and speaks key updates.",
+    quickCorrectionLabel = "Quick correction or override...",
+    applyCorrectionBtn = "Apply & Re-Scan",
+    savedRulesTitle = "Saved Correction Rules",
+    noSavedRulesHint = "No correction rules saved yet. Speak or type a correction to update the agent."
 )
 
 fun appStringsFor(language: AgentLanguage): AppStrings = when (language) {

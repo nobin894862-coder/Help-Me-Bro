@@ -5,6 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.ai.AiNotConfiguredException
+import com.example.core.ai.DirectGeminiApiException
+import com.example.core.ai.WakeWordStateHolder
 import com.example.core.assistant.AssistantConfig
 import com.example.core.assistant.AssistantPreferences
 import com.example.core.assistant.AssistantRepository
@@ -21,7 +24,11 @@ import com.example.core.assistant.PostDraftOption
 import com.example.core.assistant.PostDraftResult
 import com.example.core.assistant.TestNotebookRunner
 import com.example.core.assistant.TrustedContactEntity
+import com.example.core.safety.ApiKeySecureVault
+import com.example.core.safety.SecretRedactor
 import com.example.core.stats.PerformanceSummary
+import com.example.ui.theme.appStringsFor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +58,11 @@ object FacebookPostConfirmationGate {
 class AssistantViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val repository = AssistantRepository(appContext)
-    private val writerClient = ContentWriterClient()
+    private val writerClient = ContentWriterClient(appContext)
+
+    init {
+        ApiKeySecureVault.init(appContext)
+    }
 
     val config: StateFlow<AssistantConfig> = AssistantPreferences.observe(appContext)
 
@@ -294,10 +305,31 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 _postDraftState.value = PostDraftUiState.Ready(result)
                 _selectedDraft.value = result.options.firstOrNull { it.isRecommended } ?: result.options.firstOrNull()
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiNotConfiguredException) {
                 _postDraftState.value = PostDraftUiState.Error(
-                    "খসড়া তৈরি করা যায়নি (${e.localizedMessage ?: "নেটওয়ার্ক/এআই সমস্যা"})। আবার চেষ্টা করুন।"
+                    appStringsFor(WakeWordStateHolder.uiState.value.selectedLanguage).aiKeyMissingHelpMessage
                 )
+            } catch (e: DirectGeminiApiException) {
+                val strings = appStringsFor(WakeWordStateHolder.uiState.value.selectedLanguage)
+                val msg = if (e.httpCode == 401 || e.httpCode == 403 || e.httpCode == 400) {
+                    strings.aiKeyInvalidError
+                } else {
+                    SecretRedactor.redact("খসড়া তৈরি করা যায়নি (${e.message})।")
+                }
+                _postDraftState.value = PostDraftUiState.Error(msg)
+            } catch (e: Exception) {
+                val raw = e.message.orEmpty()
+                if (raw.contains("FirebaseApp", ignoreCase = true) && raw.contains("not initialized", ignoreCase = true)) {
+                    _postDraftState.value = PostDraftUiState.Error(
+                        appStringsFor(WakeWordStateHolder.uiState.value.selectedLanguage).aiKeyMissingHelpMessage
+                    )
+                } else {
+                    _postDraftState.value = PostDraftUiState.Error(
+                        "খসড়া তৈরি করা যায়নি (${SecretRedactor.redact(e.localizedMessage ?: "নেটওয়ার্ক/এআই সমস্যা")})। আবার চেষ্টা করুন।"
+                    )
+                }
             }
         }
     }

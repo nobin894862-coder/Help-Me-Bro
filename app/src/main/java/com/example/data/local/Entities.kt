@@ -43,3 +43,12 @@ data class AgentSettingsEntity(
     val simulatorEnabled: Boolean = true,
     val heartbeatEnabled: Boolean = true
 )
+
+@Entity(tableName = "agent_correction_rules")
+data class AgentCorrectionRuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val targetPackage: String = "", // empty means applies across all apps
+    val correctionText: String,
+    val isEnabled: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+)

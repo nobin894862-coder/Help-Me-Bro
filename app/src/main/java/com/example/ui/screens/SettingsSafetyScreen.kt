@@ -61,7 +61,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.agent.ModuleStatus
 import com.example.core.agent.SubAgentInfo
@@ -96,6 +103,11 @@ fun SettingsSafetyScreen(
     onOpenVoiceMemo: () -> Unit = {},
     onOpenSocialEngagement: () -> Unit = {},
     onOpenNumberIntelligence: () -> Unit = {},
+    isFirebaseReady: Boolean = false,
+    hasConfiguredApiKey: Boolean = false,
+    maskedApiKeyPreview: String = "",
+    onSaveGeminiApiKey: (String) -> Unit = {},
+    onClearGeminiApiKey: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -165,6 +177,129 @@ fun SettingsSafetyScreen(
                                 .height(48.dp)
                                 .testTag("settings_lang_${lang.code}_chip")
                         )
+                    }
+                }
+            }
+        }
+
+        // 0.5 Gemini API Key Secure Settings (Direct Fallback when Firebase is unconfigured)
+        item {
+            var apiKeyDraft by remember { mutableStateOf("") }
+            var showApiKey by remember { mutableStateOf(false) }
+
+            val statusLabel = when {
+                hasConfiguredApiKey -> strings.aiKeyStatusPersonal
+                isFirebaseReady -> strings.aiKeyStatusFirebase
+                else -> strings.aiKeyStatusMissing
+            }
+            val statusColor = when {
+                hasConfiguredApiKey || isFirebaseReady -> MaterialTheme.colorScheme.secondary
+                else -> MaterialTheme.colorScheme.error
+            }
+            val statusBg = when {
+                hasConfiguredApiKey || isFirebaseReady -> MaterialTheme.colorScheme.secondaryContainer
+                else -> MaterialTheme.colorScheme.errorContainer
+            }
+
+            SectionCard(
+                title = strings.aiKeySectionTitle,
+                icon = Icons.Default.Key
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.aiKeySectionSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    StatusPill(
+                        text = statusLabel,
+                        color = statusColor,
+                        containerColor = statusBg,
+                        leadingDot = hasConfiguredApiKey || isFirebaseReady
+                    )
+                }
+
+                if (hasConfiguredApiKey && maskedApiKeyPreview.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (isEn) "Saved Key: $maskedApiKeyPreview" else "সংরক্ষিত Key: $maskedApiKeyPreview",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("masked_gemini_api_key_preview")
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = apiKeyDraft,
+                    onValueChange = { apiKeyDraft = it },
+                    label = { Text(strings.aiKeyInputLabel) },
+                    singleLine = true,
+                    visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { showApiKey = !showApiKey },
+                            modifier = Modifier.testTag("toggle_gemini_api_key_visibility")
+                        ) {
+                            Icon(
+                                imageVector = if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (isEn) "Toggle API key visibility" else "API Key দেখান বা লুকান"
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gemini_api_key_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            onSaveGeminiApiKey(apiKeyDraft)
+                            if (apiKeyDraft.trim().isNotEmpty()) {
+                                apiKeyDraft = ""
+                                showApiKey = false
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("save_gemini_api_key_btn")
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.aiKeySaveBtn)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            onClearGeminiApiKey()
+                            apiKeyDraft = ""
+                        },
+                        enabled = hasConfiguredApiKey || apiKeyDraft.isNotEmpty(),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("clear_gemini_api_key_btn")
+                    ) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.aiKeyClearBtn)
                     }
                 }
             }
