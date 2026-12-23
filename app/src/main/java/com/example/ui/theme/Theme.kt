@@ -3,44 +3,45 @@ package com.example.ui.theme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.ai.WakeWordStateHolder
 
-private val HelpMeBroColorScheme = darkColorScheme(
-    primary = NeonCyan,
-    onPrimary = OnNeonCyan,
-    primaryContainer = NeonCyanContainer,
-    onPrimaryContainer = NeonCyan,
-    secondary = DemoSafeGreen,
-    onSecondary = ObsidianBg,
-    secondaryContainer = DemoSafeContainer,
-    onSecondaryContainer = DemoSafeGreen,
-    tertiary = UncertainAmber,
-    onTertiary = ObsidianBg,
-    tertiaryContainer = UncertainContainer,
-    onTertiaryContainer = UncertainAmber,
-    error = KillSwitchCrimson,
-    onError = TextPrimary,
-    errorContainer = KillSwitchContainer,
-    onErrorContainer = KillSwitchCrimson,
-    background = ObsidianBg,
-    onBackground = TextPrimary,
-    surface = ObsidianSurface,
-    onSurface = TextPrimary,
-    surfaceVariant = ObsidianSurfaceElevated,
-    onSurfaceVariant = TextSecondary,
-    surfaceContainerLowest = ObsidianBg,
-    surfaceContainerLow = ObsidianSurface,
-    surfaceContainer = ObsidianSurfaceElevated,
-    surfaceContainerHigh = ObsidianSurfaceHighest,
-    surfaceContainerHighest = ObsidianSurfaceHighest,
-    outline = ObsidianBorder,
-    outlineVariant = ObsidianBorder
+private val HelpMeBroLightColorScheme = lightColorScheme(
+    primary = CobaltPrimary,
+    onPrimary = OnCobaltPrimary,
+    primaryContainer = CobaltContainer,
+    onPrimaryContainer = CobaltPrimary,
+    secondary = EmeraldSafe,
+    onSecondary = Color.White,
+    secondaryContainer = EmeraldSafeContainer,
+    onSecondaryContainer = EmeraldSafe,
+    tertiary = AmberCaution,
+    onTertiary = Color.White,
+    tertiaryContainer = AmberCautionContainer,
+    onTertiaryContainer = AmberCaution,
+    error = CrimsonStop,
+    onError = Color.White,
+    errorContainer = CrimsonStopContainer,
+    onErrorContainer = CrimsonStop,
+    background = PureWhiteCanvas,
+    onBackground = InkPrimary,
+    surface = PureWhiteSurface,
+    onSurface = InkPrimary,
+    surfaceVariant = SoftSlateSurface,
+    onSurfaceVariant = InkSecondary,
+    surfaceContainerLowest = PureWhiteSurface,
+    surfaceContainerLow = PureWhiteCanvas,
+    surfaceContainer = SoftSlateSurface,
+    surfaceContainerHigh = ElevatedSlateSurface,
+    surfaceContainerHighest = ElevatedSlateSurface,
+    outline = HairlineSlateBorder,
+    outlineVariant = HairlineSlateBorder
 )
 
 val HelpMeBroShapes = Shapes(
@@ -51,7 +52,6 @@ val HelpMeBroShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp)
 )
 
-
 @Composable
 fun HelpMeBroTheme(
     content: @Composable () -> Unit
@@ -61,7 +61,7 @@ fun HelpMeBroTheme(
 
     CompositionLocalProvider(LocalAppStrings provides appStrings) {
         MaterialTheme(
-            colorScheme = HelpMeBroColorScheme,
+            colorScheme = HelpMeBroLightColorScheme,
             typography = AppTypography,
             shapes = HelpMeBroShapes,
             content = content

@@ -319,6 +319,7 @@ object OverlayAgentHub {
         _agentStatus.value = AgentStatus.CRITICAL
         _isOverlayVisible.value = false
         _isServiceRunning.value = false
+        com.example.core.agent.IntelligentRetryExecutor.clearActiveDiagnosticAlert()
         _subAgents.value = _subAgents.value.map {
             it.copy(status = AgentStatus.CRITICAL, activeTask = "SAFETY OVERRIDE — বন্ধ")
         }

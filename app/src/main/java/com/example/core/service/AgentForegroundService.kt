@@ -65,6 +65,7 @@ class AgentForegroundService : Service() {
                     startForeground(NOTIF_ID_AGENT, notification)
                 }
                 acquireWakeLockSafely()
+                com.example.core.safety.SystemIntegrityMonitor.startMonitoring(this)
                 startHeartbeatLoop(intent?.getBooleanExtra(EXTRA_HEARTBEAT_ENABLED, true) ?: true)
             }
         }

@@ -13,6 +13,9 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.core.agent.ScreenSnapshot
+import com.example.core.agent.SemanticScreenModel
+import com.example.core.agent.SemanticUiElement
+import com.example.core.agent.UniversalUiTraversalEngine
 import com.example.core.overlay.OverlayAgentHub
 import com.example.core.safety.SecretRedactor
 import com.example.core.safety.SensitiveAppGuard
@@ -26,7 +29,8 @@ data class ScreenVisualFrame(
     val snapshot: ScreenSnapshot,
     val bitmap: Bitmap?,
     val captureMethod: String,
-    val capturedAtMs: Long = System.currentTimeMillis()
+    val capturedAtMs: Long = System.currentTimeMillis(),
+    val semanticScreen: SemanticScreenModel? = null
 )
 
 object AccessibilityBridge {
@@ -35,6 +39,9 @@ object AccessibilityBridge {
 
     private val _latestSnapshot = MutableStateFlow<ScreenSnapshot?>(null)
     val latestSnapshot: StateFlow<ScreenSnapshot?> = _latestSnapshot.asStateFlow()
+
+    private val _latestSemanticScreen = MutableStateFlow<SemanticScreenModel?>(null)
+    val latestSemanticScreen: StateFlow<SemanticScreenModel?> = _latestSemanticScreen.asStateFlow()
 
     private val _latestVisualFrame = MutableStateFlow<ScreenVisualFrame?>(null)
     val latestVisualFrame: StateFlow<ScreenVisualFrame?> = _latestVisualFrame.asStateFlow()
@@ -56,13 +63,33 @@ object AccessibilityBridge {
         _latestSnapshot.value = snapshot
     }
 
+    fun publishSemanticScreen(model: SemanticScreenModel) {
+        _latestSemanticScreen.value = model
+    }
+
     fun publishVisualFrame(frame: ScreenVisualFrame) {
         _latestSnapshot.value = frame.snapshot
+        frame.semanticScreen?.let { _latestSemanticScreen.value = it }
         _latestVisualFrame.value = frame
     }
 
     fun requestImmediateScreenRead(): ScreenSnapshot? {
         return serviceRef?.captureCurrentScreen()
+    }
+
+    fun captureSemanticScreen(): SemanticScreenModel? {
+        return serviceRef?.captureSemanticScreenModel() ?: _latestSemanticScreen.value
+    }
+
+    fun performDynamicClick(element: SemanticUiElement): Boolean {
+        val service = serviceRef ?: return false
+        if (!element.bounds.isVisibleOnScreen) return false
+        return service.dispatchTap(element.bounds.centerX, element.bounds.centerY)
+    }
+
+    fun performDynamicScroll(forward: Boolean = true): Boolean {
+        val service = serviceRef ?: return false
+        return service.dispatchDynamicScroll(forward)
     }
 
     fun requestVisualFrame(maxDimPx: Int = 1080, onResult: (ScreenVisualFrame?) -> Unit) {
@@ -132,6 +159,10 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
             return
         }
         OverlayAgentHub.setSensitiveAppBlocked(false, "")
+        val semantic = captureSemanticScreenModel(pkg)
+        if (semantic != null) {
+            AccessibilityBridge.publishSemanticScreen(semantic)
+        }
         val snapshot = captureCurrentScreen(pkg)
         if (snapshot != null) {
             AccessibilityBridge.publishSnapshot(snapshot)
@@ -173,6 +204,16 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
         )
     }
 
+    fun captureSemanticScreenModel(packageHint: String = ""): SemanticScreenModel? {
+        val root = rootInActiveWindow ?: return null
+        val prevSig = AccessibilityBridge.latestSemanticScreen.value?.windowSignature.orEmpty()
+        return UniversalUiTraversalEngine.traverse(
+            root = root,
+            packageHint = packageHint,
+            previousSignature = prevSig
+        )
+    }
+
     fun captureVisualFrame(maxDimPx: Int = 1080, onComplete: (ScreenVisualFrame?) -> Unit) {
         val rootPkg = rootInActiveWindow?.packageName?.toString().orEmpty()
         if (SensitiveAppGuard.isSensitivePackage(rootPkg)) {
@@ -210,13 +251,16 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
             return
         }
 
+        val semanticModel = captureSemanticScreenModel(snapshot.packageName)
+
         OverlayAgentHub.setSensitiveAppBlocked(false, "")
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             onComplete(
                 ScreenVisualFrame(
                     snapshot = snapshot,
                     bitmap = null,
-                    captureMethod = "UI_TREE_ONLY"
+                    captureMethod = "UI_TREE_ONLY",
+                    semanticScreen = semanticModel
                 )
             )
             return
@@ -254,7 +298,8 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
                             ScreenVisualFrame(
                                 snapshot = snapshot,
                                 bitmap = softwareBitmap,
-                                captureMethod = if (softwareBitmap != null) "ACCESSIBILITY_SCREEN_CAPTURE" else "UI_TREE_ONLY"
+                                captureMethod = if (softwareBitmap != null) "ACCESSIBILITY_SCREEN_CAPTURE" else "UI_TREE_ONLY",
+                                semanticScreen = semanticModel
                             )
                         )
                     }
@@ -265,7 +310,8 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
                             ScreenVisualFrame(
                                 snapshot = snapshot,
                                 bitmap = null,
-                                captureMethod = "UI_TREE_FALLBACK_$errorCode"
+                                captureMethod = "UI_TREE_FALLBACK_$errorCode",
+                                semanticScreen = semanticModel
                             )
                         )
                     }
@@ -277,7 +323,8 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
                 ScreenVisualFrame(
                     snapshot = snapshot,
                     bitmap = null,
-                    captureMethod = "UI_TREE_ONLY"
+                    captureMethod = "UI_TREE_ONLY",
+                    semanticScreen = semanticModel
                 )
             )
         }
@@ -331,6 +378,46 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(path, 0L, 90L))
             .build()
         return dispatchGesture(gesture, null, null)
+    }
+
+    fun dispatchDynamicScroll(forward: Boolean = true): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if (SensitiveAppGuard.isSensitivePackage(pkg)) return false
+
+        val scrollable = findScrollableNode(root)
+        if (scrollable != null) {
+            val action = if (forward) {
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            } else {
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            }
+            if (scrollable.performAction(action)) {
+                return true
+            }
+        }
+        val metrics = resources.displayMetrics
+        val centerX = metrics.widthPixels * 0.5f
+        val startY = if (forward) metrics.heightPixels * 0.72f else metrics.heightPixels * 0.30f
+        val endY = if (forward) metrics.heightPixels * 0.28f else metrics.heightPixels * 0.72f
+        val swipe = Path().apply {
+            moveTo(centerX, startY)
+            lineTo(centerX, endY)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(swipe, 0L, 260L))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    private fun findScrollableNode(node: AccessibilityNodeInfo?, depth: Int = 0): AccessibilityNodeInfo? {
+        if (node == null || depth > 14) return null
+        if (node.isScrollable) return node
+        for (i in 0 until node.childCount) {
+            val hit = findScrollableNode(node.getChild(i), depth + 1)
+            if (hit != null) return hit
+        }
+        return null
     }
 
     companion object {

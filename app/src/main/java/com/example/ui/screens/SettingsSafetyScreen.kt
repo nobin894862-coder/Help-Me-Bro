@@ -772,11 +772,14 @@ fun SettingsSafetyScreen(
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("open_number_intelligence_btn"),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF))
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
                     ) {
-                        Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF070B12), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("নম্বর ট্র্যাকিং ও ইন্টেলিজেন্স", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF070B12))
+                        Text("নম্বর ট্র্যাকিং ও ইন্টেলিজেন্স", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

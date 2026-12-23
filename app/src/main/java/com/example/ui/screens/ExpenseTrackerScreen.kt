@@ -90,11 +90,11 @@ fun ExpenseTrackerScreen(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xFF00E5FF).copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, Color(0xFF00E5FF))
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                 ) {
                     Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("SECURE", color = Color(0xFF00E5FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("SECURE", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -119,7 +119,7 @@ fun ExpenseTrackerScreen(
                     Text(
                         text = "৳ ${"%.2f".format(totalExpense)}",
                         style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFF00E5FF)
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     LinearProgressIndicator(
@@ -128,7 +128,7 @@ fun ExpenseTrackerScreen(
                             .fillMaxWidth()
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp)),
-                        color = Color(0xFF00E5FF),
+                        color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.surface
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -181,14 +181,14 @@ fun ExpenseCard(item: ExpenseItem) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xFF00E5FF).copy(alpha = 0.15f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.AccountBalanceWallet,
                             contentDescription = null,
-                            tint = Color(0xFF00E5FF),
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -211,7 +211,7 @@ fun ExpenseCard(item: ExpenseItem) {
             Text(
                 text = "- ৳ ${"%.2f".format(item.amount)}",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFFFF3B5C)
+                color = MaterialTheme.colorScheme.error
             )
         }
     }

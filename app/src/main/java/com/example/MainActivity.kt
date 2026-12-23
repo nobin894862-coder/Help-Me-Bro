@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -69,10 +70,20 @@ import com.example.ui.components.FullScreenChatDialog
 import com.example.ui.components.OnboardingWizardDialog
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LogsReportScreen
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import com.example.core.agent.IntelligentRetryExecutor
 import com.example.core.safety.AppSecurityManager
 import com.example.core.safety.BlockedAutomatedAction
 import com.example.core.safety.EncryptedRuleCache
 import com.example.core.safety.HumanConsentGate
+import com.example.core.safety.IntegrityStatus
+import com.example.core.safety.SystemIntegrityMonitor
 import com.example.core.safety.ZeroTrustActionPolicy
 import com.example.ui.FacebookPostConfirmationGate
 import com.example.ui.components.HumanConsentDialogHost
@@ -113,18 +124,29 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Mandatory AppSecurityManager, Secure API Vault, Encrypted Cache, Collaborative Coordinator & App Check wiring BEFORE UI.
+        // STEP 1: Mandatory Security, Vaults, Retry Diagnostics & Integrity Monitor wiring BEFORE UI.
         AppSecurityManager.init(this)
         com.example.core.safety.ApiKeySecureVault.init(this)
         EncryptedRuleCache.init(this)
+        IntelligentRetryExecutor.init(this)
         com.example.core.overlay.CollaborativeInspectionCoordinator.init(this)
+        SystemIntegrityMonitor.startMonitoring(this)
         configureAppCheck(this, intent)
         AgentForegroundService.ensureNotificationChannels(this)
         WakeWordForegroundService.ensureNotificationChannel(this)
         HelpMeBroOverlayService.ensureNotificationChannel(this)
         updateFlagSecure(AppSecurityManager.securityConfig.value.flagSecureAntiSnoop)
 
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
         setContent {
             HelpMeBroTheme {
                 HelpMeBroApp()
@@ -295,9 +317,89 @@ fun HelpMeBroApp(
         }
 
         val useRail = maxWidth >= 840.dp
+        val integrityReport by SystemIntegrityMonitor.report.collectAsStateWithLifecycle()
+        var integrityBannerDismissed by remember { mutableStateOf(false) }
+        LaunchedEffect(integrityReport) {
+            integrityBannerDismissed = !SystemIntegrityMonitor.shouldShowBanner(integrityReport)
+        }
 
         val screenContent: @Composable (Modifier) -> Unit = { contentModifier ->
-            when (selectedTab) {
+            Column(modifier = contentModifier.fillMaxSize()) {
+                if (integrityReport.status == IntegrityStatus.DEGRADED &&
+                    integrityReport.issues.isNotEmpty() &&
+                    !integrityBannerDismissed
+                ) {
+                    val primaryIssue = integrityReport.issues.first()
+                    val isEn = strings.language == com.example.core.ai.AgentLanguage.ENGLISH
+                    Surface(
+                        color = if (primaryIssue.isCritical) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(
+                            1.dp,
+                            if (primaryIssue.isCritical) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("system_integrity_alert_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = if (primaryIssue.isCritical) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 10.dp)
+                            ) {
+                                Text(
+                                    text = if (isEn) primaryIssue.titleEn else primaryIssue.titleBn,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (isEn) primaryIssue.detailEn else primaryIssue.detailBn,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    SystemIntegrityMonitor.evaluateHealthNow(context)
+                                    if (primaryIssue.code == "AI_NOT_CONFIGURED") {
+                                        selectedTab = 4
+                                        moreSubTab = 1
+                                    } else if (primaryIssue.code == "ACCESSIBILITY_DISCONNECTED" || primaryIssue.code == "OVERLAY_PERMISSION_LOST") {
+                                        selectedTab = 1
+                                    }
+                                },
+                                modifier = Modifier.testTag("integrity_banner_fix_btn")
+                            ) {
+                                Text(if (isEn) "Check" else "সমাধান")
+                            }
+                            IconButton(
+                                onClick = {
+                                    SystemIntegrityMonitor.dismissCurrentBanner()
+                                    integrityBannerDismissed = true
+                                },
+                                modifier = Modifier.testTag("integrity_banner_dismiss_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = if (isEn) "Dismiss" else "বন্ধ করুন"
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when (selectedTab) {
                 0 -> DashboardScreen(
                     orchState = orchState,
                     settings = settings,
@@ -541,6 +643,8 @@ fun HelpMeBroApp(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                }
+            }
                 }
             }
         }

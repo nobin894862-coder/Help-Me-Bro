@@ -108,11 +108,11 @@ fun CallScreeningScreen(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xFF00E5FF).copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, Color(0xFF00E5FF))
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                 ) {
                     Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("LIVE", color = Color(0xFF00E5FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("LIVE", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -129,7 +129,7 @@ fun CallScreeningScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.PhoneInTalk, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(36.dp))
+                    Icon(Icons.Default.PhoneInTalk, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
                     Spacer(modifier = Modifier.width(16.dp))
                     Column {
                         Text(
@@ -174,9 +174,9 @@ fun CallScreeningScreen(
 @Composable
 fun CallRecordCard(call: CallScreeningRecord, onResolve: () -> Unit) {
     val levelColor = when (call.intentLevel) {
-        "GREEN" -> Color(0xFF00E676)
-        "YELLOW" -> Color(0xFFFFB300)
-        else -> Color(0xFFFF3B5C)
+        "GREEN" -> MaterialTheme.colorScheme.secondary
+        "YELLOW" -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.error
     }
 
     Card(
@@ -277,9 +277,9 @@ fun CallRecordCard(call: CallScreeningRecord, onResolve: () -> Unit) {
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("রক্ষা করা হয়েছে", color = Color(0xFF00E676), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("রক্ষা করা হয়েছে", color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

@@ -106,11 +106,11 @@ fun SocialEngagementScreen(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xFF00E5FF).copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, Color(0xFF00E5FF))
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                 ) {
                     Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("YELLOW GATE", color = Color(0xFF00E5FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("YELLOW GATE", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -127,7 +127,7 @@ fun SocialEngagementScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(36.dp))
+                    Icon(Icons.Default.Share, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
                     Spacer(modifier = Modifier.width(16.dp))
                     Column {
                         Text(
@@ -175,7 +175,7 @@ fun SocialCommentCard(item: SocialCommentItem, onApprove: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.3f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
     ) {
         Column(
             modifier = Modifier
@@ -190,14 +190,14 @@ fun SocialCommentCard(item: SocialCommentItem, onApprove: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = CircleShape,
-                        color = Color(0xFF00E5FF).copy(alpha = 0.2f),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
                         modifier = Modifier.size(32.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (item.platform == "FACEBOOK") Icons.Default.ThumbUp else Icons.Default.CameraAlt,
                                 contentDescription = null,
-                                tint = Color(0xFF00E5FF),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -223,7 +223,7 @@ fun SocialCommentCard(item: SocialCommentItem, onApprove: () -> Unit) {
             Text(
                 text = "এজেন্টের প্রস্তাবিত খসড়া উত্তরসমূহ:",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFF00E5FF)
+                color = MaterialTheme.colorScheme.primary
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -255,18 +255,18 @@ fun SocialCommentCard(item: SocialCommentItem, onApprove: () -> Unit) {
                 if (!item.isApproved) {
                     Button(
                         onClick = onApprove,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF)),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Text("হ্যাঁ, রিপ্লাই পোস্ট করো", color = Color(0xFF070B12), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("হ্যাঁ, রিপ্লাই পোস্ট করো", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("সফলভাবে রিপ্লাই দেওয়া হয়েছে", color = Color(0xFF00E676), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("সফলভাবে রিপ্লাই দেওয়া হয়েছে", color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

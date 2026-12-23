@@ -162,15 +162,66 @@ object CollaborativeInspectionCoordinator {
                 val cachedRules = EncryptedRuleCache.getActiveRulesForPackage(pkg)
                 val activeRules = cachedRules.ifEmpty { repo.getActiveCorrectionRulesForPackage(pkg) }
 
-                val redactedTexts = effectiveFrame.snapshot.visibleTexts.map { SecretRedactor.redact(it) }
-                val result = client.inspectScreenMultimodal(
-                    packageName = pkg,
-                    visibleTexts = redactedTexts,
-                    screenshotBitmap = effectiveFrame.bitmap,
-                    correctionRules = activeRules.map { SecretRedactor.redact(it.correctionText) },
-                    extraUserPrompt = extraUserPrompt?.let { SecretRedactor.redact(it) },
-                    language = lang
-                )
+                val semanticSummary = effectiveFrame.semanticScreen
+                    ?.let { com.example.core.agent.UniversalUiTraversalEngine.buildAiSummaryLines(it) }
+                    .orEmpty()
+                val combinedVisibleTexts = (semanticSummary + effectiveFrame.snapshot.visibleTexts)
+                    .distinct()
+                    .take(70)
+                    .map { SecretRedactor.redact(it) }
+
+                val ctx = appContextRef
+                val result = if (ctx != null) {
+                    val outcome = com.example.core.agent.IntelligentRetryExecutor.executeWithRetry(
+                        context = ctx,
+                        actionName = if (lang == AgentLanguage.ENGLISH) "Screen Inspection" else "স্ক্রিন বিশ্লেষণ",
+                        targetPackage = pkg,
+                        maxAttempts = 3,
+                        retryDelayMs = 400L,
+                        nonRetryablePredicate = { err ->
+                            err is AiNotConfiguredException ||
+                                (err is DirectGeminiApiException && (err.httpCode == 401 || err.httpCode == 403))
+                        },
+                        onFallbackBeforeRetry = { _, _ ->
+                            AccessibilityBridge.captureSemanticScreen()
+                        }
+                    ) {
+                        client.inspectScreenMultimodal(
+                            packageName = pkg,
+                            visibleTexts = combinedVisibleTexts,
+                            screenshotBitmap = effectiveFrame.bitmap,
+                            correctionRules = activeRules.map { SecretRedactor.redact(it.correctionText) },
+                            extraUserPrompt = extraUserPrompt?.let { SecretRedactor.redact(it) },
+                            language = lang
+                        )
+                    }
+                    when (outcome) {
+                        is com.example.core.agent.RetryOutcome.Success -> outcome.value
+                        is com.example.core.agent.RetryOutcome.PausedWithAlert -> {
+                            OverlayAgentHub.publishScreenFinding(
+                                ScreenFinding(
+                                    targetPackage = pkg,
+                                    headline = outcome.alert.titleBn,
+                                    details = "${outcome.alert.messageBn}\n${outcome.alert.recoveryGuideBn}",
+                                    spokenAnnouncement = outcome.alert.titleBn,
+                                    confidenceLabel = "PAUSED (${outcome.alert.attemptsUsed}/3)"
+                                )
+                            )
+                            return@launch
+                        }
+                        is com.example.core.agent.RetryOutcome.Blocked -> return@launch
+                        com.example.core.agent.RetryOutcome.CancelledByOverride -> return@launch
+                    }
+                } else {
+                    client.inspectScreenMultimodal(
+                        packageName = pkg,
+                        visibleTexts = combinedVisibleTexts,
+                        screenshotBitmap = effectiveFrame.bitmap,
+                        correctionRules = activeRules.map { SecretRedactor.redact(it.correctionText) },
+                        extraUserPrompt = extraUserPrompt?.let { SecretRedactor.redact(it) },
+                        language = lang
+                    )
+                }
 
                 ensureActive()
                 if (OverlayAgentHub.isPausedByUser.value) {

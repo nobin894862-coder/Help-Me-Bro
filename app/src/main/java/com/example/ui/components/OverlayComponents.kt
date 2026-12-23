@@ -76,12 +76,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.agent.IntelligentRetryExecutor
 import com.example.core.ai.AgentIdentityConfig
 import com.example.core.ai.AgentLanguage
 import com.example.core.overlay.AgentStatus
 import com.example.core.overlay.ScreenFinding
 import com.example.core.overlay.SubAgentNode
 import com.example.core.overlay.ThoughtLog
+import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.DemoSafeGreen
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.KillSwitchCrimson
@@ -96,11 +99,11 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.UncertainAmber
 
 fun statusColorFor(status: AgentStatus): Color = when (status) {
-    AgentStatus.IDLE -> Color(0xFF4DD0E1)
-    AgentStatus.LISTENING -> NeonCyan
+    AgentStatus.IDLE -> CobaltPrimary
+    AgentStatus.LISTENING -> CobaltPrimary
     AgentStatus.PROCESSING -> UncertainAmber
     AgentStatus.SPEAKING -> DemoSafeGreen
-    AgentStatus.PAUSED -> Color(0xFF90A4AE)
+    AgentStatus.PAUSED -> Color(0xFF475569)
     AgentStatus.CRITICAL -> KillSwitchCrimson
 }
 
@@ -165,7 +168,7 @@ fun MainActivationOrb(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(ObsidianBg.copy(alpha = 0.92f))
+                .background(ObsidianSurface.copy(alpha = 0.98f))
                 .border(2.dp, orbColor, CircleShape),
             contentAlignment = Alignment.Center
         ) {
@@ -195,10 +198,11 @@ fun FloatingCommandOrbOverlay(
     val rimColor = if (isSensitiveAppBlocked) DemoSafeGreen else statusColorFor(status)
 
     Surface(
-        color = ObsidianBg.copy(alpha = 0.94f),
+        color = ObsidianSurface.copy(alpha = 0.98f),
         shape = RoundedCornerShape(32.dp),
         border = BorderStroke(1.5.dp, rimColor),
-        tonalElevation = 10.dp,
+        shadowElevation = 8.dp,
+        tonalElevation = 4.dp,
         modifier = modifier
             .padding(6.dp)
             .testTag("floating_command_orb_collapsed")
@@ -506,14 +510,16 @@ fun OverlayDashboardCard(
 ) {
     val strings = LocalAppStrings.current
     val isEn = strings.language == AgentLanguage.ENGLISH
-    val statusText = if (isEn) status.labelEn else status.labelBn
     var correctionDraft by remember { mutableStateOf("") }
+    val retryState by IntelligentRetryExecutor.state.collectAsStateWithLifecycle()
+    val statusText = if (isEn) status.labelEn else status.labelBn
 
     Surface(
-        color = ObsidianBg.copy(alpha = 0.96f),
+        color = ObsidianSurface.copy(alpha = 0.99f),
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.5.dp, if (isSensitiveAppBlocked) DemoSafeGreen else statusColorFor(status)),
-        tonalElevation = 8.dp,
+        shadowElevation = 10.dp,
+        tonalElevation = 4.dp,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -613,6 +619,60 @@ fun OverlayDashboardCard(
                                 } else strings.bankingShieldBody,
                                 fontSize = 11.sp,
                                 color = TextPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Instant Retry Progress & 3-Attempt Diagnostic Pause Card
+            if (retryState.isRunning || retryState.lastDiagnosticAlert != null) {
+                val diag = retryState.lastDiagnosticAlert
+                Surface(
+                    color = if (diag != null) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (diag != null) UncertainAmber else CobaltPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("overlay_retry_diagnostic_banner")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (retryState.isRunning) {
+                            Text(
+                                text = if (isEn) {
+                                    "Retrying ${retryState.actionName}: Attempt ${retryState.currentAttempt}/${retryState.maxAttempts}..."
+                                } else {
+                                    "${retryState.actionName}: চেষ্টা ${retryState.currentAttempt}/${retryState.maxAttempts} চলছে..."
+                                },
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = CobaltPrimary
+                            )
+                        }
+                        if (diag != null) {
+                            Text(
+                                text = diag.titleBn,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = UncertainAmber
+                            )
+                            Text(
+                                text = diag.messageBn,
+                                fontSize = 11.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = diag.recoveryGuideBn,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextSecondary
                             )
                         }
                     }
@@ -759,7 +819,7 @@ fun OverlayDashboardCard(
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isListeningForCorrection) UncertainAmber else ObsidianSurfaceElevated,
-                                contentColor = if (isListeningForCorrection) Color.Black else NeonCyan
+                                contentColor = if (isListeningForCorrection) Color.White else NeonCyan
                             ),
                             modifier = Modifier
                                 .weight(1f)

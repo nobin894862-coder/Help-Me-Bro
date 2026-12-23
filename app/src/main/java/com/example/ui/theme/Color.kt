@@ -2,26 +2,52 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val ObsidianBg = Color(0xFF070B12)
-val ObsidianSurface = Color(0xFF0E1621)
-val ObsidianSurfaceElevated = Color(0xFF142030)
-val ObsidianSurfaceHighest = Color(0xFF1B2B40)
-val ObsidianBorder = Color(0xFF22344A)
+// Clean Light Professional Palette (High-Contrast White & Cobalt)
+val PureWhiteCanvas = Color(0xFFF8FAFC)
+val PureWhiteSurface = Color(0xFFFFFFFF)
+val SoftSlateSurface = Color(0xFFF1F5F9)
+val ElevatedSlateSurface = Color(0xFFE2E8F0)
+val HairlineSlateBorder = Color(0xFFCBD5E1)
 
-val NeonCyan = Color(0xFF00E5FF)
-val NeonCyanDim = Color(0xFF00B8D4)
-val NeonCyanContainer = Color(0xFF062C36)
-val OnNeonCyan = Color(0xFF001F24)
+val CobaltPrimary = Color(0xFF0F52BA)
+val CobaltDim = Color(0xFF1E40AF)
+val CobaltContainer = Color(0xFFEBF2FE)
+val OnCobaltPrimary = Color(0xFFFFFFFF)
 
-val DemoSafeGreen = Color(0xFF00E676)
-val DemoSafeContainer = Color(0xFF072B1B)
+val EmeraldSafe = Color(0xFF047857)
+val EmeraldSafeContainer = Color(0xFFECFDF5)
 
-val UncertainAmber = Color(0xFFFFB300)
-val UncertainContainer = Color(0xFF332300)
+val AmberCaution = Color(0xFFB45309)
+val AmberCautionContainer = Color(0xFFFFFBEB)
 
-val KillSwitchCrimson = Color(0xFFFF3B5C)
-val KillSwitchContainer = Color(0xFF3A0E18)
+val CrimsonStop = Color(0xFFDC2626)
+val CrimsonStopContainer = Color(0xFFFEF2F2)
 
-val TextPrimary = Color(0xFFEAF2FA)
-val TextSecondary = Color(0xFF93A8BE)
-val TextMuted = Color(0xFF5E738A)
+val InkPrimary = Color(0xFF0F172A)
+val InkSecondary = Color(0xFF475569)
+val InkMuted = Color(0xFF64748B)
+
+// Semantic Aliases mapped cleanly to Light Professional tokens
+val ObsidianBg = PureWhiteCanvas
+val ObsidianSurface = PureWhiteSurface
+val ObsidianSurfaceElevated = SoftSlateSurface
+val ObsidianSurfaceHighest = ElevatedSlateSurface
+val ObsidianBorder = HairlineSlateBorder
+
+val NeonCyan = CobaltPrimary
+val NeonCyanDim = CobaltDim
+val NeonCyanContainer = CobaltContainer
+val OnNeonCyan = OnCobaltPrimary
+
+val DemoSafeGreen = EmeraldSafe
+val DemoSafeContainer = EmeraldSafeContainer
+
+val UncertainAmber = AmberCaution
+val UncertainContainer = AmberCautionContainer
+
+val KillSwitchCrimson = CrimsonStop
+val KillSwitchContainer = CrimsonStopContainer
+
+val TextPrimary = InkPrimary
+val TextSecondary = InkSecondary
+val TextMuted = InkMuted

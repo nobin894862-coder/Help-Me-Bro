@@ -92,11 +92,11 @@ fun VoiceMemoScreen(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xFF00E5FF).copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, Color(0xFF00E5FF))
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                 ) {
                     Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("AI READY", color = Color(0xFF00E5FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("AI READY", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -120,12 +120,12 @@ fun VoiceMemoScreen(
                         modifier = Modifier
                             .size(72.dp)
                             .clip(CircleShape)
-                            .background(if (isRecording) Color(0xFFFF3B5C) else Color(0xFF00E5FF))
+                            .background(if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                     ) {
                         Icon(
                             imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
                             contentDescription = "রেকর্ড",
-                            tint = Color(0xFF070B12),
+                            tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(36.dp)
                         )
                     }
@@ -172,7 +172,7 @@ fun VoiceMemoCard(memo: VoiceMemoItem) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.3f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
     ) {
         Column(
             modifier = Modifier
@@ -189,7 +189,7 @@ fun VoiceMemoCard(memo: VoiceMemoItem) {
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -211,7 +211,7 @@ fun VoiceMemoCard(memo: VoiceMemoItem) {
                     Text(
                         text = "এআই সামারি ও টু-ডু:",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFF00E5FF)
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(

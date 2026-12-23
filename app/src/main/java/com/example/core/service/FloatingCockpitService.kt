@@ -111,10 +111,11 @@ class FloatingCockpitService : Service() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(24, 16, 24, 16)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#EE070B12"))
-                setStroke(3, Color.parseColor("#00E5FF"))
+                setColor(Color.parseColor("#FAFFFFFF"))
+                setStroke(3, Color.parseColor("#0F52BA"))
                 cornerRadius = 32f
             }
+            elevation = 12f
             gravity = Gravity.CENTER_VERTICAL
         }
 
@@ -125,16 +126,16 @@ class FloatingCockpitService : Service() {
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(if (FloatingCockpitController.isDemoVerified.value) Color.parseColor("#00E676") else Color.parseColor("#FFB300"))
+                setColor(if (FloatingCockpitController.isDemoVerified.value) Color.parseColor("#047857") else Color.parseColor("#B45309"))
             }
         }
         rootLayout.addView(statusDot)
 
         val pairText = TextView(this).apply {
             text = FloatingCockpitController.currentPair.value
-            setTextColor(Color.parseColor("#EAF2FA"))
+            setTextColor(Color.parseColor("#0F172A"))
             textSize = 12f
-            typeface = android.graphics.Typeface.MONOSPACE
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -145,9 +146,10 @@ class FloatingCockpitService : Service() {
         val cycleBtn = Button(this).apply {
             text = "NEXT"
             textSize = 10f
-            setTextColor(Color.parseColor("#00E5FF"))
+            setTextColor(Color.parseColor("#0F52BA"))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#142030"))
+                setColor(Color.parseColor("#EBF2FE"))
+                setStroke(2, Color.parseColor("#CBD5E1"))
                 cornerRadius = 16f
             }
             setPadding(16, 4, 16, 4)
@@ -167,7 +169,7 @@ class FloatingCockpitService : Service() {
             textSize = 10f
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FF3B5C"))
+                setColor(Color.parseColor("#DC2626"))
                 cornerRadius = 16f
             }
             setPadding(16, 4, 16, 4)
@@ -175,7 +177,7 @@ class FloatingCockpitService : Service() {
                 FloatingCockpitController.onQuickKillSwitch?.invoke()
                 statusDot.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#FF3B5C"))
+                    setColor(Color.parseColor("#DC2626"))
                 }
             }
         }

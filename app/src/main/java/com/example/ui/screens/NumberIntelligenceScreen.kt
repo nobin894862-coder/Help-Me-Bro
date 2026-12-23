@@ -130,11 +130,11 @@ fun NumberIntelligenceScreen(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xFF00E5FF).copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, Color(0xFF00E5FF))
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                 ) {
                     Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("OSINT", color = Color(0xFF00E5FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("OSINT", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -178,12 +178,12 @@ fun NumberIntelligenceScreen(
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("lookup_number_btn"),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF)),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF070B12))
+                        Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("নম্বর স্ক্যান ও ট্র্যাক করুন", color = Color(0xFF070B12), fontWeight = FontWeight.Bold)
+                        Text("নম্বর স্ক্যান ও ট্র্যাক করুন", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -193,9 +193,9 @@ fun NumberIntelligenceScreen(
             // Last Result Banner if available
             lastResult?.let { res ->
                 val riskColor = when (res.riskLevel) {
-                    "SAFE" -> Color(0xFF00E676)
-                    "SUSPICIOUS" -> Color(0xFFFFB300)
-                    else -> Color(0xFFFF3B5C)
+                    "SAFE" -> MaterialTheme.colorScheme.secondary
+                    "SUSPICIOUS" -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.error
                 }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -260,9 +260,9 @@ fun NumberIntelligenceScreen(
 @Composable
 fun NumberHistoryCard(item: NumberInfoRecord) {
     val riskColor = when (item.riskLevel) {
-        "SAFE" -> Color(0xFF00E676)
-        "SUSPICIOUS" -> Color(0xFFFFB300)
-        else -> Color(0xFFFF3B5C)
+        "SAFE" -> MaterialTheme.colorScheme.secondary
+        "SUSPICIOUS" -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.error
     }
 
     Card(
