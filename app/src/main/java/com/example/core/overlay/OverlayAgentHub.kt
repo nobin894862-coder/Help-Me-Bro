@@ -54,9 +54,9 @@ data class ScreenFinding(
 )
 
 /**
- * Central interruptible state coordinator for Help Me Bro's Visual Dashboard,
- * Multimodal Screen Findings, Voice Barge-In, Sub-Agent Graph, Thought Logs,
- * and Emergency Kill-Switch.
+ * Central interruptible state coordinator for Help Me Bro's Floating Command Orb,
+ * Expanded Visual Dashboard, Privacy Shield, Multimodal Screen Findings,
+ * Voice Barge-In, Sub-Agent Graph, Thought Logs, and Emergency Kill-Switch.
  */
 object OverlayAgentHub {
 
@@ -73,6 +73,15 @@ object OverlayAgentHub {
 
     private val _isOverlayVisible = MutableStateFlow(false)
     val isOverlayVisible: StateFlow<Boolean> = _isOverlayVisible.asStateFlow()
+
+    private val _isOverlayExpanded = MutableStateFlow(false)
+    val isOverlayExpanded: StateFlow<Boolean> = _isOverlayExpanded.asStateFlow()
+
+    private val _isSensitiveAppBlocked = MutableStateFlow(false)
+    val isSensitiveAppBlocked: StateFlow<Boolean> = _isSensitiveAppBlocked.asStateFlow()
+
+    private val _blockedPackageName = MutableStateFlow("")
+    val blockedPackageName: StateFlow<String> = _blockedPackageName.asStateFlow()
 
     private val _isServiceRunning = MutableStateFlow(false)
     val isServiceRunning: StateFlow<Boolean> = _isServiceRunning.asStateFlow()
@@ -97,7 +106,7 @@ object OverlayAgentHub {
 
     private val _thoughtLogs = MutableStateFlow(
         listOf(
-            ThoughtLog(thought = "Help Me Bro কোর সিস্টেম প্রস্তুত। ম্যানুয়াল চালু বা স্ক্রিন বিশ্লেষণের জন্য অপেক্ষমাণ।")
+            ThoughtLog(thought = "Help Me Bro জিরো-ট্রাস্ট সিস্টেম প্রস্তুত। ম্যানুয়াল চালু বা স্ক্রিন বিশ্লেষণের জন্য অপেক্ষমাণ।")
         )
     )
     val thoughtLogs: StateFlow<List<ThoughtLog>> = _thoughtLogs.asStateFlow()
@@ -123,6 +132,9 @@ object OverlayAgentHub {
     @Volatile
     var onSetOverlayFocusable: ((Boolean) -> Unit)? = null
 
+    @Volatile
+    var onSetOverlayExpanded: ((Boolean) -> Unit)? = null
+
     fun ensureActiveScope(): CoroutineScope {
         return subAgentScope
     }
@@ -143,6 +155,28 @@ object OverlayAgentHub {
         }
     }
 
+    fun setOverlayExpanded(expanded: Boolean) {
+        _isOverlayExpanded.value = expanded
+        onSetOverlayExpanded?.invoke(expanded)
+        if (!expanded) {
+            onSetOverlayFocusable?.invoke(false)
+        }
+    }
+
+    fun setSensitiveAppBlocked(blocked: Boolean, pkgName: String = "") {
+        val wasBlocked = _isSensitiveAppBlocked.value
+        _isSensitiveAppBlocked.value = blocked
+        _blockedPackageName.value = if (blocked) pkgName else ""
+        if (blocked && !wasBlocked) {
+            updateSubAgent(
+                id = "screen_inspector",
+                status = AgentStatus.PAUSED,
+                activeTask = "ব্যাংক/পেমেন্ট প্রাইভেসি শিল্ড সক্রিয়"
+            )
+            addThought("Privacy Shield: সংবেদনশীল অ্যাপ ($pkgName) শনাক্ত হওয়ায় স্ক্রিন পড়া বন্ধ রাখা হয়েছে।")
+        }
+    }
+
     fun setAgentStatus(status: AgentStatus, thought: String? = null) {
         _agentStatus.value = status
         if (status != AgentStatus.PAUSED) {
@@ -159,17 +193,12 @@ object OverlayAgentHub {
                 AgentStatus.LISTENING -> "লোকাল 'Help Me Bro' / ভয়েস শুনছে"
                 AgentStatus.PROCESSING -> "স্ক্রিন ও তথ্য বিশ্লেষণ করছে"
                 AgentStatus.SPEAKING -> "ভয়েসে আপডেট জানাচ্ছে"
-                AgentStatus.PAUSED -> "ব্যবহারকারীর নির্দেশে থামানো হয়েছে"
+                AgentStatus.PAUSED -> "বিরতিতে / প্রাইভেসি শিল্ড"
                 AgentStatus.CRITICAL -> "Safety Override-এ বন্ধ"
             }
         )
     }
 
-    /**
-     * Interruptible State Machine hook:
-     * Immediately cancels any running AI job, stops TTS speech, and pauses execution
-     * so user feedback / correction can take priority.
-     */
     fun interruptCurrentWork(reason: String, keepVoiceInputActive: Boolean = false) {
         val job = activeInspectionJob
         activeInspectionJob = null
@@ -178,18 +207,19 @@ object OverlayAgentHub {
         }
         onInterruptSpeechAndVoice?.invoke()
 
+        val safeReason = SecretRedactor.redact(reason)
         val nextStatus = if (keepVoiceInputActive) AgentStatus.LISTENING else AgentStatus.PAUSED
         _isPausedByUser.value = !keepVoiceInputActive
-        _pauseReason.value = reason
+        _pauseReason.value = safeReason
         _isListeningForCorrection.value = keepVoiceInputActive
         _agentStatus.value = nextStatus
 
         updateSubAgent(
             id = "screen_inspector",
             status = nextStatus,
-            activeTask = if (keepVoiceInputActive) "সংশোধনের কথা শুনছে..." else "Paused: $reason"
+            activeTask = if (keepVoiceInputActive) "সংশোধনের কথা শুনছে..." else "Paused: $safeReason"
         )
-        addThought("বিশ্লেষণ থামানো হয়েছে ($reason)")
+        addThought("বিশ্লেষণ থামানো হয়েছে ($safeReason)")
     }
 
     fun resumeWorkAndScan(extraInstruction: String? = null) {
@@ -215,17 +245,25 @@ object OverlayAgentHub {
     }
 
     fun publishScreenFinding(finding: ScreenFinding) {
-        _latestFinding.value = finding
+        val redacted = finding.copy(
+            headline = SecretRedactor.redact(finding.headline),
+            details = SecretRedactor.redact(finding.details),
+            spokenAnnouncement = SecretRedactor.redact(finding.spokenAnnouncement),
+            confidenceLabel = SecretRedactor.redact(finding.confidenceLabel)
+        )
+        _latestFinding.value = redacted
         updateSubAgent(
             id = "screen_inspector",
             status = AgentStatus.SPEAKING,
-            activeTask = finding.headline.take(46)
+            activeTask = redacted.headline.take(46)
         )
-        addThought("${finding.headline} (${finding.captureMethod})")
+        addThought("${redacted.headline} (${redacted.captureMethod})")
     }
 
     fun updateSavedCorrections(rules: List<AgentCorrectionRuleEntity>) {
-        _savedCorrections.value = rules
+        _savedCorrections.value = rules.map {
+            it.copy(correctionText = SecretRedactor.redact(it.correctionText))
+        }
     }
 
     fun setOverlayVisible(visible: Boolean) {
@@ -237,8 +275,9 @@ object OverlayAgentHub {
     }
 
     fun updateSubAgent(id: String, status: AgentStatus, activeTask: String) {
+        val safeTask = SecretRedactor.redact(activeTask)
         _subAgents.value = _subAgents.value.map { node ->
-            if (node.id == id) node.copy(status = status, activeTask = activeTask) else node
+            if (node.id == id) node.copy(status = status, activeTask = safeTask) else node
         }
     }
 
@@ -249,11 +288,11 @@ object OverlayAgentHub {
     }
 
     /**
-     * Mandatory Kill-Switch sequence:
-     * 1. Cancel activeInspectionJob and subAgentScope, recreating a clean idle scope.
-     * 2. Stop audioRecorder / wake engine / active voice & TTS sessions.
-     * 3. Remove overlay via windowManager.removeView() safely.
-     * 4. Update notification to "SYSTEM STOPPED BY SAFETY OVERRIDE".
+     * Emergency Stop protocol (User-confirmed):
+     * 1. Wipe live ScreenFinding & collapse overlay UI state.
+     * 2. Cancel activeInspectionJob and subAgentScope, recreating a clean idle scope.
+     * 3. Stop audioRecorder / wake engine / active voice & TTS sessions.
+     * 4. Detach floating overlay safely & update notification to "SYSTEM STOPPED BY SAFETY OVERRIDE".
      */
     fun stopAllOperations(context: Context) {
         try {
@@ -270,6 +309,10 @@ object OverlayAgentHub {
 
         onInterruptSpeechAndVoice?.invoke()
 
+        _latestFinding.value = null
+        _isOverlayExpanded.value = false
+        _isSensitiveAppBlocked.value = false
+        _blockedPackageName.value = ""
         _isPausedByUser.value = false
         _pauseReason.value = ""
         _isListeningForCorrection.value = false
@@ -279,7 +322,7 @@ object OverlayAgentHub {
         _subAgents.value = _subAgents.value.map {
             it.copy(status = AgentStatus.CRITICAL, activeTask = "SAFETY OVERRIDE — বন্ধ")
         }
-        addThought("SYSTEM STOPPED BY SAFETY OVERRIDE — সকল সাব-এজেন্ট ও মাইক বন্ধ।")
+        addThought("SYSTEM STOPPED BY SAFETY OVERRIDE — ওভারলে, স্ক্রিন ফলাফল ও সকল কর্মী রিসেট করা হয়েছে।")
 
         onStopAudioAndServices?.invoke(context.applicationContext)
         onRemoveOverlayAndNotifyOverride?.invoke()
@@ -292,6 +335,9 @@ object OverlayAgentHub {
         _pauseReason.value = ""
         _isListeningForCorrection.value = false
         _latestFinding.value = null
+        _isOverlayExpanded.value = false
+        _isSensitiveAppBlocked.value = false
+        _blockedPackageName.value = ""
         _agentStatus.value = AgentStatus.IDLE
         _subAgents.value = defaultSubAgents(AgentStatus.IDLE)
     }

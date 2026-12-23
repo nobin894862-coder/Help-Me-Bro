@@ -1,7 +1,10 @@
 package com.example.core.safety
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,7 +33,9 @@ data class SecurityConfig(
 )
 
 object AppSecurityManager {
-    private const val PREFS_NAME = "help_me_bro_security_prefs"
+    private const val LEGACY_PREFS_NAME = "help_me_bro_security_prefs"
+    private const val ENCRYPTED_PREFS_NAME = "help_me_bro_encrypted_security_prefs"
+    private const val KEY_MIGRATED = "migrated_to_encrypted_v1"
     private const val KEY_PIN_HASH = "master_pin_hash"
     private const val KEY_PIN_ENABLED = "is_pin_enabled"
     private const val KEY_BIOMETRIC_ENABLED = "is_biometric_enabled"
@@ -63,11 +68,50 @@ object AppSecurityManager {
     @Volatile
     private var isInitialized = false
 
+    private fun openPrefs(context: Context): SharedPreferences {
+        val appCtx = context.applicationContext
+        val securePrefs = try {
+            val masterKey = MasterKey.Builder(appCtx)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                appCtx,
+                ENCRYPTED_PREFS_NAME,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "EncryptedSharedPreferences unavailable; falling back to private prefs", e)
+            return appCtx.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        }
+
+        if (!securePrefs.getBoolean(KEY_MIGRATED, false)) {
+            val legacy = appCtx.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+            if (legacy.all.isNotEmpty()) {
+                val editor = securePrefs.edit()
+                legacy.all.forEach { (k, v) ->
+                    when (v) {
+                        is String -> editor.putString(k, v)
+                        is Boolean -> editor.putBoolean(k, v)
+                        is Long -> editor.putLong(k, v)
+                        is Int -> editor.putInt(k, v)
+                    }
+                }
+                editor.putBoolean(KEY_MIGRATED, true).apply()
+                legacy.edit().clear().apply()
+            } else {
+                securePrefs.edit().putBoolean(KEY_MIGRATED, true).apply()
+            }
+        }
+        return securePrefs
+    }
+
     fun init(context: Context) {
         if (isInitialized) return
         synchronized(this) {
             if (isInitialized) return
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = openPrefs(context)
             val hasPin = prefs.getString(KEY_PIN_HASH, null)?.isNotBlank() == true
             val isPinEnabled = prefs.getBoolean(KEY_PIN_ENABLED, hasPin)
 
@@ -91,7 +135,6 @@ object AppSecurityManager {
                 authProvider = prefs.getString(KEY_AUTH_PROVIDER, "NONE").orEmpty()
             )
 
-            // If PIN is enabled, app starts locked on cold boot
             if (isPinEnabled) {
                 _isAppLocked.value = true
             }
@@ -100,13 +143,13 @@ object AppSecurityManager {
     }
 
     fun isPinSet(context: Context): Boolean {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = openPrefs(context)
         return prefs.getString(KEY_PIN_HASH, null)?.isNotBlank() == true
     }
 
     fun setMasterPin(context: Context, pin: String) {
         val hash = hashPin(pin.trim())
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = openPrefs(context)
         prefs.edit()
             .putString(KEY_PIN_HASH, hash)
             .putBoolean(KEY_PIN_ENABLED, true)
@@ -118,7 +161,7 @@ object AppSecurityManager {
     }
 
     fun removeMasterPin(context: Context) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = openPrefs(context)
         prefs.edit()
             .remove(KEY_PIN_HASH)
             .putBoolean(KEY_PIN_ENABLED, false)
@@ -136,8 +179,8 @@ object AppSecurityManager {
             return false
         }
 
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val savedHash = prefs.getString(KEY_PIN_HASH, null) ?: return true // If no PIN, passes
+        val prefs = openPrefs(context)
+        val savedHash = prefs.getString(KEY_PIN_HASH, null) ?: return true
         val enteredHash = hashPin(enteredPin.trim())
 
         if (savedHash == enteredHash) {
@@ -149,7 +192,6 @@ object AppSecurityManager {
             val nextFails = _failedAttempts.value + 1
             _failedAttempts.value = nextFails
             if (nextFails >= 5) {
-                // 30 seconds lockout after 5 consecutive failures
                 _lockoutUntilMs.value = now + 30_000L
                 Log.w(TAG, "5 wrong PIN attempts detected. Vault locked for 30 seconds.")
             }
@@ -171,9 +213,7 @@ object AppSecurityManager {
         }
     }
 
-    fun onAppForegrounded() {
-        // Keeps lock state as-is
-    }
+    fun onAppForegrounded() = Unit
 
     fun onAppBackgrounded() {
         if (_securityConfig.value.isPinEnabled && _securityConfig.value.autoLockOnExit) {
@@ -182,40 +222,34 @@ object AppSecurityManager {
     }
 
     fun toggleFlagSecure(context: Context, enabled: Boolean) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(KEY_FLAG_SECURE, enabled).apply()
+        openPrefs(context).edit().putBoolean(KEY_FLAG_SECURE, enabled).apply()
         _securityConfig.value = _securityConfig.value.copy(flagSecureAntiSnoop = enabled)
     }
 
     fun toggleBiometric(context: Context, enabled: Boolean) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, enabled).apply()
+        openPrefs(context).edit().putBoolean(KEY_BIOMETRIC_ENABLED, enabled).apply()
         _securityConfig.value = _securityConfig.value.copy(isBiometricEnabled = enabled)
     }
 
     fun toggleAutoLockOnExit(context: Context, enabled: Boolean) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(KEY_AUTOLOCK_EXIT, enabled).apply()
+        openPrefs(context).edit().putBoolean(KEY_AUTOLOCK_EXIT, enabled).apply()
         _securityConfig.value = _securityConfig.value.copy(autoLockOnExit = enabled)
     }
 
     fun setOwnerPhotoUri(context: Context, photoUri: String) {
         val clean = photoUri.trim()
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_OWNER_PHOTO, clean).apply()
+        openPrefs(context).edit().putString(KEY_OWNER_PHOTO, clean).apply()
         _ownerProfile.value = _ownerProfile.value.copy(photoUri = clean)
     }
 
     fun setCustomCockpitThemePhotoUri(context: Context, photoUri: String) {
         val clean = photoUri.trim()
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_COCKPIT_THEME_PHOTO, clean).apply()
+        openPrefs(context).edit().putString(KEY_COCKPIT_THEME_PHOTO, clean).apply()
         _securityConfig.value = _securityConfig.value.copy(customCockpitThemePhotoUri = clean)
     }
 
     fun resetCustomCockpitThemePhoto(context: Context) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().remove(KEY_COCKPIT_THEME_PHOTO).apply()
+        openPrefs(context).edit().remove(KEY_COCKPIT_THEME_PHOTO).apply()
         _securityConfig.value = _securityConfig.value.copy(customCockpitThemePhotoUri = "")
     }
 
@@ -233,8 +267,7 @@ object AppSecurityManager {
         val cleanPhoto = photoUri.trim().ifBlank { _ownerProfile.value.photoUri }
         val timestamp = System.currentTimeMillis()
 
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
+        openPrefs(context).edit()
             .putString(KEY_OWNER_NAME, cleanName)
             .putString(KEY_OWNER_EMAIL, cleanEmail)
             .putString(KEY_OWNER_PHONE, cleanPhone)
@@ -256,8 +289,7 @@ object AppSecurityManager {
     }
 
     fun unlinkOwnerAccount(context: Context) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
+        openPrefs(context).edit()
             .remove(KEY_OWNER_NAME)
             .remove(KEY_OWNER_EMAIL)
             .remove(KEY_OWNER_PHONE)
@@ -271,8 +303,8 @@ object AppSecurityManager {
     }
 
     fun getSecurityHealthScore(context: Context): Int {
-        var score = 30 // Base encryption & SecretRedactor active
-        if (_securityConfig.value.isPinEnabled && isPinSet(context)) score += 30
+        var score = 35 // Encrypted storage & SecretRedactor v2 active
+        if (_securityConfig.value.isPinEnabled && isPinSet(context)) score += 25
         if (_securityConfig.value.flagSecureAntiSnoop) score += 20
         if (_ownerProfile.value.isLinked) score += 20
         return score.coerceIn(0, 100)

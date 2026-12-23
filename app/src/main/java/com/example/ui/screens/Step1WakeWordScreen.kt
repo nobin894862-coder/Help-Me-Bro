@@ -79,6 +79,7 @@ import com.example.core.ai.WakeWordListenStatus
 import com.example.core.ai.WakeWordStateHolder
 import com.example.core.overlay.CollaborativeInspectionCoordinator
 import com.example.core.overlay.OverlayAgentHub
+import com.example.core.safety.HumanConsentGate
 import com.example.core.service.HelpMeBroOverlayService
 import com.example.core.service.WakeWordForegroundService
 import com.example.ui.components.OverlayDashboardCard
@@ -104,6 +105,8 @@ fun Step1WakeWordScreen(
     val latestFinding by OverlayAgentHub.latestFinding.collectAsStateWithLifecycle()
     val isPausedByUser by OverlayAgentHub.isPausedByUser.collectAsStateWithLifecycle()
     val isListeningForCorrection by OverlayAgentHub.isListeningForCorrection.collectAsStateWithLifecycle()
+    val isSensitiveAppBlocked by OverlayAgentHub.isSensitiveAppBlocked.collectAsStateWithLifecycle()
+    val blockedPackageName by OverlayAgentHub.blockedPackageName.collectAsStateWithLifecycle()
     val savedCorrections by OverlayAgentHub.savedCorrections.collectAsStateWithLifecycle()
 
     val strings = LocalAppStrings.current
@@ -504,6 +507,8 @@ fun Step1WakeWordScreen(
                     latestFinding = latestFinding,
                     isPaused = isPausedByUser,
                     isListeningForCorrection = isListeningForCorrection,
+                    isSensitiveAppBlocked = isSensitiveAppBlocked,
+                    blockedPackageName = blockedPackageName,
                     savedRulesCount = savedCorrections.count { it.isEnabled },
                     onInspectNow = {
                         CollaborativeInspectionCoordinator.inspectCurrentScreen()
@@ -590,7 +595,16 @@ fun Step1WakeWordScreen(
                                 )
                                 IconButton(
                                     onClick = {
-                                        CollaborativeInspectionCoordinator.deleteCorrectionRule(rule.id)
+                                        HumanConsentGate.requestConsent(
+                                            actionId = "delete_rule_${rule.id}",
+                                            titleBn = "সংশোধন নিয়ম মুছবেন?",
+                                            titleEn = "Delete Correction Rule?",
+                                            messageBn = "\"${rule.correctionText}\" নিয়মটি স্থায়ীভাবে মুছে ফেলতে অনুমোদন দিন।",
+                                            messageEn = "Authorize deleting rule: \"${rule.correctionText}\".",
+                                            isDestructive = true
+                                        ) {
+                                            CollaborativeInspectionCoordinator.deleteCorrectionRule(rule.id)
+                                        }
                                     },
                                     modifier = Modifier.testTag("delete_correction_rule_${rule.id}")
                                 ) {

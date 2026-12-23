@@ -76,7 +76,16 @@ data class AppStrings(
     val quickCorrectionLabel: String,
     val applyCorrectionBtn: String,
     val savedRulesTitle: String,
-    val noSavedRulesHint: String
+    val noSavedRulesHint: String,
+    // Enterprise Privacy Shield, Floating Command Orb & Explicit Consent
+    val bankingShieldTitle: String,
+    val bankingShieldBody: String,
+    val orbTapToExpand: String,
+    val consentTitleDefault: String,
+    val consentConfirmBtn: String,
+    val consentCancelBtn: String,
+    val consentBiometricBtn: String,
+    val consentPinLabel: String
 )
 
 val BanglaAppStrings = AppStrings(
@@ -143,7 +152,15 @@ val BanglaAppStrings = AppStrings(
     quickCorrectionLabel = "দ্রুত সংশোধন / নির্দেশনা লিখুন...",
     applyCorrectionBtn = "প্রয়োগ ও পুনঃযাচাই",
     savedRulesTitle = "সংরক্ষিত সংশোধন নিয়ম",
-    noSavedRulesHint = "এখনো কোনো সংশোধন নিয়ম সেভ হয়নি। ভুল ধরা পড়লে ভয়েস বা বক্সে লিখুন।"
+    noSavedRulesHint = "এখনো কোনো সংশোধন নিয়ম সেভ হয়নি। ভুল ধরা পড়লে ভয়েস বা বক্সে লিখুন।",
+    bankingShieldTitle = "ব্যাংকিং ও পেমেন্ট প্রাইভেসি শিল্ড সক্রিয়",
+    bankingShieldBody = "নিরাপত্তার জন্য ব্যাংক, বিকাশ/নগদ/রকেট ওয়ালেট ও পাসওয়ার্ড অ্যাপে স্ক্রিন পড়া ও ছবি তোলা বন্ধ রাখা হয়েছে।",
+    orbTapToExpand = "কমান্ড অরব — বিস্তারিত খুলতে ট্যাপ করুন",
+    consentTitleDefault = "নিরাপদ অনুমোদন প্রয়োজন",
+    consentConfirmBtn = "অনুমোদন ও সম্পন্ন করুন",
+    consentCancelBtn = "বাতিল",
+    consentBiometricBtn = "বায়োমেট্রিক দিয়ে অনুমোদন",
+    consentPinLabel = "৪-অঙ্কের মাস্টার পিন দিন"
 )
 
 val EnglishAppStrings = AppStrings(
@@ -210,7 +227,15 @@ val EnglishAppStrings = AppStrings(
     quickCorrectionLabel = "Quick correction or override...",
     applyCorrectionBtn = "Apply & Re-Scan",
     savedRulesTitle = "Saved Correction Rules",
-    noSavedRulesHint = "No correction rules saved yet. Speak or type a correction to update the agent."
+    noSavedRulesHint = "No correction rules saved yet. Speak or type a correction to update the agent.",
+    bankingShieldTitle = "Banking & Payment Privacy Shield Active",
+    bankingShieldBody = "Screen reading and visual capture are strictly blocked inside banking, MFS wallet, and password apps.",
+    orbTapToExpand = "Command Orb — Tap to expand dashboard",
+    consentTitleDefault = "Explicit Authorization Required",
+    consentConfirmBtn = "Authorize & Proceed",
+    consentCancelBtn = "Cancel",
+    consentBiometricBtn = "Authorize with Biometric",
+    consentPinLabel = "Enter 4-digit Master PIN"
 )
 
 fun appStringsFor(language: AgentLanguage): AppStrings = when (language) {

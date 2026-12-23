@@ -13,6 +13,9 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.core.agent.ScreenSnapshot
+import com.example.core.overlay.OverlayAgentHub
+import com.example.core.safety.SecretRedactor
+import com.example.core.safety.SensitiveAppGuard
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -116,6 +119,19 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
         if (event == null) return
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg.isBlank()) return
+        if (SensitiveAppGuard.isSensitivePackage(pkg)) {
+            OverlayAgentHub.setSensitiveAppBlocked(true, pkg)
+            AccessibilityBridge.publishSnapshot(
+                ScreenSnapshot(
+                    packageName = pkg,
+                    urlHint = "",
+                    visibleTexts = emptyList(),
+                    isSimulated = false
+                )
+            )
+            return
+        }
+        OverlayAgentHub.setSensitiveAppBlocked(false, "")
         val snapshot = captureCurrentScreen(pkg)
         if (snapshot != null) {
             AccessibilityBridge.publishSnapshot(snapshot)
@@ -134,10 +150,20 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
     fun captureCurrentScreen(packageHint: String = ""): ScreenSnapshot? {
         val root = rootInActiveWindow ?: return null
         val pkg = root.packageName?.toString().orEmpty().ifBlank { packageHint }
+        if (SensitiveAppGuard.isSensitivePackage(pkg)) {
+            OverlayAgentHub.setSensitiveAppBlocked(true, pkg)
+            return ScreenSnapshot(
+                packageName = pkg,
+                urlHint = "",
+                visibleTexts = emptyList(),
+                isSimulated = false
+            )
+        }
+        OverlayAgentHub.setSensitiveAppBlocked(false, "")
         val collected = mutableListOf<String>()
         var urlHint = ""
         collectSafeTexts(root, collected, depth = 0) { detectedUrl ->
-            if (urlHint.isBlank()) urlHint = detectedUrl
+            if (urlHint.isBlank()) urlHint = SecretRedactor.redact(detectedUrl)
         }
         return ScreenSnapshot(
             packageName = pkg,
@@ -148,12 +174,43 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
     }
 
     fun captureVisualFrame(maxDimPx: Int = 1080, onComplete: (ScreenVisualFrame?) -> Unit) {
+        val rootPkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (SensitiveAppGuard.isSensitivePackage(rootPkg)) {
+            OverlayAgentHub.setSensitiveAppBlocked(true, rootPkg)
+            onComplete(
+                ScreenVisualFrame(
+                    snapshot = ScreenSnapshot(
+                        packageName = rootPkg,
+                        urlHint = "",
+                        visibleTexts = emptyList(),
+                        isSimulated = false
+                    ),
+                    bitmap = null,
+                    captureMethod = "BLOCKED_SENSITIVE_APP"
+                )
+            )
+            return
+        }
+
         val snapshot = captureCurrentScreen() ?: ScreenSnapshot(
-            packageName = rootInActiveWindow?.packageName?.toString().orEmpty(),
+            packageName = rootPkg,
             visibleTexts = emptyList(),
             isSimulated = false
         )
 
+        if (SensitiveAppGuard.isSensitivePackage(snapshot.packageName)) {
+            OverlayAgentHub.setSensitiveAppBlocked(true, snapshot.packageName)
+            onComplete(
+                ScreenVisualFrame(
+                    snapshot = snapshot.copy(visibleTexts = emptyList(), urlHint = ""),
+                    bitmap = null,
+                    captureMethod = "BLOCKED_SENSITIVE_APP"
+                )
+            )
+            return
+        }
+
+        OverlayAgentHub.setSensitiveAppBlocked(false, "")
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             onComplete(
                 ScreenVisualFrame(
@@ -247,8 +304,10 @@ class HelpMeBroAccessibilityService : AccessibilityService() {
         if (node.isPassword) return
 
         val viewId = node.viewIdResourceName.orEmpty().lowercase()
-        val text = node.text?.toString()?.trim().orEmpty()
-        val desc = node.contentDescription?.toString()?.trim().orEmpty()
+        val rawText = node.text?.toString()?.trim().orEmpty()
+        val rawDesc = node.contentDescription?.toString()?.trim().orEmpty()
+        val text = SecretRedactor.redact(rawText)
+        val desc = SecretRedactor.redact(rawDesc)
 
         if (viewId.contains("url_bar") && text.isNotBlank()) {
             onUrlFound(text)

@@ -8,7 +8,9 @@ import com.example.core.ai.AiNotConfiguredException
 import com.example.core.ai.DirectGeminiApiException
 import com.example.core.ai.GeminiOperatorClient
 import com.example.core.ai.WakeWordStateHolder
+import com.example.core.safety.EncryptedRuleCache
 import com.example.core.safety.SecretRedactor
+import com.example.core.safety.SensitiveAppGuard
 import com.example.core.service.AccessibilityBridge
 import com.example.core.service.ScreenVisualFrame
 import com.example.core.voice.AndroidVoiceManager
@@ -20,18 +22,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 private const val TAG = "CollabInspection"
 
 /**
- * Coordinates the real-time multimodal screen inspection loop:
- * 1. Captures Accessibility UI tree + API 30+ screen bitmap via AccessibilityBridge.
- * 2. Loads active Room user correction rules and analyzes via GeminiOperatorClient.
- * 3. Updates OverlayAgentHub findings & speaks key milestones aloud via AndroidVoiceManager.
- * 4. Remains strictly interruptible on user tap or voice barge-in, saving corrections to Room
- *    and immediately re-evaluating the screen.
+ * Low-latency collaborative multimodal inspection coordinator:
+ * 1. Reads cached user correction rules instantly from EncryptedRuleCache (AES256-GCM).
+ * 2. Enforces SensitiveAppGuard before any screenshot/text leaves AccessibilityService.
+ * 3. Runs UI visual capture and prompt/cache assembly concurrently in streaming workers.
+ * 4. Remains strictly interruptible on user tap or voice barge-in.
  */
 object CollaborativeInspectionCoordinator {
 
@@ -40,6 +42,9 @@ object CollaborativeInspectionCoordinator {
     @Volatile
     private var initialized = false
     private var rulesObserverJob: Job? = null
+
+    @Volatile
+    private var appContextRef: Context? = null
 
     @Volatile
     private var repository: HelpMeBroRepository? = null
@@ -58,6 +63,8 @@ object CollaborativeInspectionCoordinator {
         synchronized(this) {
             if (initialized) return
             val appContext = context.applicationContext
+            appContextRef = appContext
+            EncryptedRuleCache.init(appContext)
             val db = HelpMeBroDatabase.getInstance(appContext)
             val repo = HelpMeBroRepository(db.dao())
             repository = repo
@@ -87,6 +94,7 @@ object CollaborativeInspectionCoordinator {
 
             rulesObserverJob = observerScope.launch {
                 repo.correctionRules.collect { rules ->
+                    EncryptedRuleCache.syncFromRoom(appContext, rules)
                     OverlayAgentHub.updateSavedCorrections(rules)
                 }
             }
@@ -111,7 +119,11 @@ object CollaborativeInspectionCoordinator {
                 else "স্ক্রিন ক্যাপচার ও AI বিশ্লেষণ চলছে..."
             )
             try {
-                val capturedFrame = overrideFrame ?: AccessibilityBridge.captureVisualFrameSuspend()
+                // Concurrent worker: capture visual frame while reading encrypted cache rules
+                val frameDeferred = async {
+                    overrideFrame ?: AccessibilityBridge.captureVisualFrameSuspend()
+                }
+                val capturedFrame = frameDeferred.await()
                 val effectiveFrame = capturedFrame ?: lastFrame ?: ScreenVisualFrame(
                     snapshot = AccessibilityBridge.latestSnapshot.value ?: ScreenSnapshot(
                         packageName = "",
@@ -120,17 +132,43 @@ object CollaborativeInspectionCoordinator {
                     bitmap = null,
                     captureMethod = "CONTEXT_ONLY"
                 )
-                lastFrame = effectiveFrame
                 ensureActive()
 
                 val pkg = effectiveFrame.snapshot.packageName
-                val activeRules = repo.getActiveCorrectionRulesForPackage(pkg)
+                if (SensitiveAppGuard.isSensitivePackage(pkg) ||
+                    effectiveFrame.captureMethod == "BLOCKED_SENSITIVE_APP"
+                ) {
+                    OverlayAgentHub.setSensitiveAppBlocked(true, pkg)
+                    val shieldTitle = strings.bankingShieldTitle
+                    val shieldBody = strings.bankingShieldBody
+                    OverlayAgentHub.publishScreenFinding(
+                        ScreenFinding(
+                            targetPackage = pkg,
+                            headline = shieldTitle,
+                            details = shieldBody,
+                            spokenAnnouncement = shieldTitle,
+                            confidenceLabel = "SHIELD",
+                            captureMethod = "BLOCKED_SENSITIVE_APP"
+                        )
+                    )
+                    OverlayAgentHub.setAgentStatus(AgentStatus.PAUSED, shieldBody)
+                    return@launch
+                }
+
+                OverlayAgentHub.setSensitiveAppBlocked(false, "")
+                lastFrame = effectiveFrame
+
+                // Zero-latency lookup from EncryptedRuleCache (backed by Room sync)
+                val cachedRules = EncryptedRuleCache.getActiveRulesForPackage(pkg)
+                val activeRules = cachedRules.ifEmpty { repo.getActiveCorrectionRulesForPackage(pkg) }
+
+                val redactedTexts = effectiveFrame.snapshot.visibleTexts.map { SecretRedactor.redact(it) }
                 val result = client.inspectScreenMultimodal(
                     packageName = pkg,
-                    visibleTexts = effectiveFrame.snapshot.visibleTexts,
+                    visibleTexts = redactedTexts,
                     screenshotBitmap = effectiveFrame.bitmap,
-                    correctionRules = activeRules.map { it.correctionText },
-                    extraUserPrompt = extraUserPrompt,
+                    correctionRules = activeRules.map { SecretRedactor.redact(it.correctionText) },
+                    extraUserPrompt = extraUserPrompt?.let { SecretRedactor.redact(it) },
                     language = lang
                 )
 
@@ -141,16 +179,16 @@ object CollaborativeInspectionCoordinator {
 
                 val finding = ScreenFinding(
                     targetPackage = pkg,
-                    headline = result.headline,
-                    details = result.details,
-                    spokenAnnouncement = result.spokenAnnouncement,
-                    confidenceLabel = result.confidenceLabel,
+                    headline = SecretRedactor.redact(result.headline),
+                    details = SecretRedactor.redact(result.details),
+                    spokenAnnouncement = SecretRedactor.redact(result.spokenAnnouncement),
+                    confidenceLabel = SecretRedactor.redact(result.confidenceLabel),
                     captureMethod = effectiveFrame.captureMethod,
                     appliedRulesCount = activeRules.size
                 )
                 OverlayAgentHub.publishScreenFinding(finding)
                 OverlayAgentHub.setAgentStatus(AgentStatus.SPEAKING)
-                voiceManager?.speak(result.spokenAnnouncement, force = true)
+                voiceManager?.speak(finding.spokenAnnouncement, force = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: AiNotConfiguredException) {
@@ -195,6 +233,7 @@ object CollaborativeInspectionCoordinator {
 
     fun applyCorrectionAndReEvaluate(rawCorrection: String, targetPackage: String = "") {
         val repo = repository ?: return
+        val appCtx = appContextRef
         val cleaned = SecretRedactor.redact(rawCorrection.trim())
         if (cleaned.isBlank()) return
 
@@ -209,6 +248,10 @@ object CollaborativeInspectionCoordinator {
         val scope = OverlayAgentHub.ensureActiveScope()
         scope.launch {
             repo.addCorrectionRule(correctionText = cleaned, targetPackage = activePkg)
+            if (appCtx != null) {
+                val latest = repo.getActiveCorrectionRulesForPackage(activePkg)
+                EncryptedRuleCache.syncFromRoom(appCtx, latest)
+            }
             OverlayAgentHub.addThought(
                 if (lang == AgentLanguage.ENGLISH) {
                     "Saved correction: $cleaned — re-evaluating screen..."

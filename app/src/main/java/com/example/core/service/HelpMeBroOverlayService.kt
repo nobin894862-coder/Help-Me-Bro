@@ -37,7 +37,7 @@ import com.example.core.ai.AgentLanguage
 import com.example.core.ai.WakeWordStateHolder
 import com.example.core.overlay.CollaborativeInspectionCoordinator
 import com.example.core.overlay.OverlayAgentHub
-import com.example.ui.components.OverlayDashboardCard
+import com.example.ui.components.SpringExpandableOverlayContainer
 import com.example.ui.theme.HelpMeBroTheme
 
 private class OverlayLifecycleOwner :
@@ -68,14 +68,13 @@ private class OverlayLifecycleOwner :
 }
 
 /**
- * Long-running Foreground Service that renders the ComposeView Visual Dashboard
+ * Long-running Foreground Service rendering the Spring-Animated Floating Command Orb
  * over other apps using WindowManager.
  *
- * - Notification while active: "Help Me Bro Listening"
- * - Window Params: MATCH_PARENT, WRAP_CONTENT, TYPE_APPLICATION_OVERLAY, FLAG_NOT_FOCUSABLE (toggled off only when editing quick correction input)
- * - Emergency Stop calls OverlayAgentHub.stopAllOperations() which cancels subAgentScope & activeInspectionJob,
- *   stops audioRecorder/TTS, safely removes the overlay view, and updates the notification to
- *   "SYSTEM STOPPED BY SAFETY OVERRIDE".
+ * - Collapsed State: Compact pulsing Command Orb + quick STOP pill (WRAP_CONTENT, non-blocking).
+ * - Expanded State: Full Live Findings Card, PAUSE, Mic Interrupt, Quick Correction Box, & Emergency Stop.
+ * - Emergency Stop calls OverlayAgentHub.stopAllOperations() which wipes findings, cancels active jobs,
+ *   stops audio/TTS, removes the overlay view, and updates notification to "SYSTEM STOPPED BY SAFETY OVERRIDE".
  */
 class HelpMeBroOverlayService : Service() {
 
@@ -94,6 +93,9 @@ class HelpMeBroOverlayService : Service() {
 
         OverlayAgentHub.onSetOverlayFocusable = { focusable ->
             setOverlayFocusable(focusable)
+        }
+        OverlayAgentHub.onSetOverlayExpanded = { expanded ->
+            updateOverlayWindowBounds(expanded)
         }
         OverlayAgentHub.onRemoveOverlayAndNotifyOverride = {
             removeOverlaySafely()
@@ -116,6 +118,7 @@ class HelpMeBroOverlayService : Service() {
             }
             ACTION_HIDE_OVERLAY -> {
                 removeOverlaySafely()
+                OverlayAgentHub.setOverlayExpanded(false)
                 OverlayAgentHub.setOverlayVisible(false)
                 return START_NOT_STICKY
             }
@@ -137,9 +140,10 @@ class HelpMeBroOverlayService : Service() {
                 OverlayAgentHub.setServiceRunning(true)
 
                 if (Settings.canDrawOverlays(this)) {
+                    OverlayAgentHub.setOverlayExpanded(false)
                     attachComposeOverlayIfNeeded()
                     OverlayAgentHub.setOverlayVisible(true)
-                    OverlayAgentHub.addThought("ভিজ্যুয়াল ওভারলে ড্যাশবোর্ড চালু হয়েছে।")
+                    OverlayAgentHub.addThought("ফ্লোটিং কমান্ড অরব চালু হয়েছে — বিস্তারিত দেখতে ট্যাপ করুন।")
                 } else {
                     OverlayAgentHub.addThought("ওভারলে অনুমতি না থাকায় ইন-অ্যাপ মোডে চলছে।")
                 }
@@ -170,7 +174,10 @@ class HelpMeBroOverlayService : Service() {
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
                 HelpMeBroTheme {
+                    val isExpanded by OverlayAgentHub.isOverlayExpanded.collectAsStateWithLifecycle()
                     val status by OverlayAgentHub.agentStatus.collectAsStateWithLifecycle()
+                    val isSensitiveBlocked by OverlayAgentHub.isSensitiveAppBlocked.collectAsStateWithLifecycle()
+                    val blockedPkg by OverlayAgentHub.blockedPackageName.collectAsStateWithLifecycle()
                     val subAgents by OverlayAgentHub.subAgents.collectAsStateWithLifecycle()
                     val thoughts by OverlayAgentHub.thoughtLogs.collectAsStateWithLifecycle()
                     val latestFinding by OverlayAgentHub.latestFinding.collectAsStateWithLifecycle()
@@ -179,14 +186,24 @@ class HelpMeBroOverlayService : Service() {
                     val savedCorrections by OverlayAgentHub.savedCorrections.collectAsStateWithLifecycle()
                     val isEn = WakeWordStateHolder.uiState.collectAsStateWithLifecycle().value.selectedLanguage == AgentLanguage.ENGLISH
 
-                    OverlayDashboardCard(
+                    SpringExpandableOverlayContainer(
+                        isExpanded = isExpanded,
                         status = status,
+                        isSensitiveAppBlocked = isSensitiveBlocked,
+                        blockedPackageName = blockedPkg,
                         subAgents = subAgents,
                         thoughtLogs = thoughts,
                         latestFinding = latestFinding,
                         isPaused = isPaused,
                         isListeningForCorrection = isListeningForCorrection,
                         savedRulesCount = savedCorrections.count { it.isEnabled },
+                        onExpand = {
+                            OverlayAgentHub.setOverlayExpanded(true)
+                        },
+                        onCollapseToOrb = {
+                            setOverlayFocusable(false)
+                            OverlayAgentHub.setOverlayExpanded(false)
+                        },
                         onInspectNow = {
                             CollaborativeInspectionCoordinator.inspectCurrentScreen()
                         },
@@ -210,11 +227,6 @@ class HelpMeBroOverlayService : Service() {
                                 targetPackage = latestFinding?.targetPackage.orEmpty()
                             )
                         },
-                        onMinimizeOverlay = {
-                            setOverlayFocusable(false)
-                            removeOverlaySafely()
-                            OverlayAgentHub.setOverlayVisible(false)
-                        },
                         onEmergencyStop = {
                             OverlayAgentHub.stopAllOperations(applicationContext)
                         }
@@ -230,15 +242,17 @@ class HelpMeBroOverlayService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        val initialExpanded = OverlayAgentHub.isOverlayExpanded.value
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            if (initialExpanded) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 48
+            gravity = if (initialExpanded) (Gravity.TOP or Gravity.CENTER_HORIZONTAL) else (Gravity.TOP or Gravity.END)
+            x = if (initialExpanded) 0 else 16
+            y = if (initialExpanded) 48 else 88
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
 
@@ -250,6 +264,19 @@ class HelpMeBroOverlayService : Service() {
             owner.destroy()
             overlayLifecycleOwner = null
             overlayLayoutParams = null
+        }
+    }
+
+    private fun updateOverlayWindowBounds(expanded: Boolean) {
+        val view = overlayComposeView ?: return
+        val params = overlayLayoutParams ?: return
+        params.width = if (expanded) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT
+        params.gravity = if (expanded) (Gravity.TOP or Gravity.CENTER_HORIZONTAL) else (Gravity.TOP or Gravity.END)
+        params.x = if (expanded) 0 else 16
+        params.y = if (expanded) 48 else 88
+        try {
+            windowManager?.updateViewLayout(view, params)
+        } catch (_: Exception) {
         }
     }
 
@@ -335,7 +362,9 @@ class HelpMeBroOverlayService : Service() {
     override fun onDestroy() {
         removeOverlaySafely()
         OverlayAgentHub.onSetOverlayFocusable = null
+        OverlayAgentHub.onSetOverlayExpanded = null
         OverlayAgentHub.onRemoveOverlayAndNotifyOverride = null
+        OverlayAgentHub.setOverlayExpanded(false)
         OverlayAgentHub.setOverlayVisible(false)
         OverlayAgentHub.setServiceRunning(false)
         super.onDestroy()

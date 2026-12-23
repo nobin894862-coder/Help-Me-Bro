@@ -70,6 +70,12 @@ import com.example.ui.components.OnboardingWizardDialog
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LogsReportScreen
 import com.example.core.safety.AppSecurityManager
+import com.example.core.safety.BlockedAutomatedAction
+import com.example.core.safety.EncryptedRuleCache
+import com.example.core.safety.HumanConsentGate
+import com.example.core.safety.ZeroTrustActionPolicy
+import com.example.ui.FacebookPostConfirmationGate
+import com.example.ui.components.HumanConsentDialogHost
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.MessageGuardScreen
 import com.example.ui.screens.SecurityVaultScreen
@@ -107,9 +113,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Mandatory AppSecurityManager, Secure API Vault, Collaborative Coordinator & Firebase App Check wiring BEFORE UI.
+        // STEP 1: Mandatory AppSecurityManager, Secure API Vault, Encrypted Cache, Collaborative Coordinator & App Check wiring BEFORE UI.
         AppSecurityManager.init(this)
         com.example.core.safety.ApiKeySecureVault.init(this)
+        EncryptedRuleCache.init(this)
         com.example.core.overlay.CollaborativeInspectionCoordinator.init(this)
         configureAppCheck(this, intent)
         AgentForegroundService.ensureNotificationChannels(this)
@@ -348,9 +355,33 @@ fun HelpMeBroApp(
                     onUpdateSleepSettings = assistantVm::updateSleepSettings,
                     onAddTrustedContact = { assistantVm.addTrustedContact(it) },
                     onRemoveTrustedContact = assistantVm::removeTrustedContact,
-                    onApproveReply = assistantVm::approveAndSendReply,
+                    onApproveReply = { msg, reply ->
+                        if (ZeroTrustActionPolicy.isAutomatedActionBlocked(BlockedAutomatedAction.AUTOMATED_MESSAGING)) {
+                            HumanConsentGate.requestConsent(
+                                actionId = "approve_reply_${msg.id}",
+                                titleBn = "উত্তর পাঠানোর অনুমোদন দিন",
+                                titleEn = "Authorize Reply Send",
+                                messageBn = "${msg.sender}-কে আপনার তৈরি উত্তরটি পাঠাতে অনুমোদন প্রয়োজন। এজেন্ট স্বয়ংক্রিয়ভাবে কোনো মেসেজ পাঠায় না।",
+                                messageEn = "Explicit authorization required before sending your reply to ${msg.sender}.",
+                                isDestructive = false
+                            ) {
+                                assistantVm.approveAndSendReply(msg, reply)
+                            }
+                        }
+                    },
                     onDismissMessage = assistantVm::dismissGuardedMessage,
-                    onClearMessages = assistantVm::clearGuardedMessages,
+                    onClearMessages = {
+                        HumanConsentGate.requestConsent(
+                            actionId = "clear_guarded_messages",
+                            titleBn = "মেসেজ গার্ড লগ মুছুন",
+                            titleEn = "Clear Message Guard Logs",
+                            messageBn = "সংরক্ষিত সব মেসেজ গার্ড লগ স্থায়ীভাবে মুছে ফেলা হবে। এগোতে অনুমোদন দিন।",
+                            messageEn = "This will permanently delete all Message Guard logs. Authorize to continue.",
+                            isDestructive = true
+                        ) {
+                            assistantVm.clearGuardedMessages()
+                        }
+                    },
                     onSimulateIncoming = assistantVm::simulateIncomingMessage,
                     onRunTestNotebook = assistantVm::runTestNotebook,
                     onRunCustomTest = assistantVm::runCustomTest,
@@ -367,7 +398,23 @@ fun HelpMeBroApp(
                     onGenerateDrafts = { topic, platform -> assistantVm.generatePostDrafts(topic, platform) },
                     onSelectDraft = assistantVm::selectPostDraft,
                     onConfirmAndShare = { phrase, title, caption, hashtags, platform ->
-                        assistantVm.confirmAndLaunchPostShare(phrase, title, caption, hashtags, platform)
+                        if (!FacebookPostConfirmationGate.isConfirmed(phrase)) {
+                            assistantVm.confirmAndLaunchPostShare(phrase, title, caption, hashtags, platform)
+                        } else {
+                            // Zero-Trust: never auto-post; require explicit Biometric/PIN/Confirm gate before opening share sheet.
+                            ZeroTrustActionPolicy.isAutomatedActionBlocked(BlockedAutomatedAction.AUTOMATED_POSTING)
+                            HumanConsentGate.requestConsent(
+                                actionId = "share_post_draft_${platform}",
+                                titleBn = "$platform শেয়ার শিট খোলার অনুমোদন",
+                                titleEn = "Authorize $platform Share Sheet",
+                                messageBn = "পোস্টটি সরাসরি শেয়ার শিটে পাঠাতে অনুমোদন দিন (স্বয়ংক্রিয় পোস্ট ব্লকড)।",
+                                messageEn = "Authorize opening the native share sheet for $platform. Automated posting is strictly disabled.",
+                                isDestructive = false
+                            ) {
+                                assistantVm.confirmAndLaunchPostShare(phrase, title, caption, hashtags, platform)
+                            }
+                            true
+                        }
                     },
                     onCancelAndClearDraft = assistantVm::cancelAndClearPostDraft,
                     onUpdateStylePreferences = assistantVm::updateStylePreferences,
@@ -423,7 +470,18 @@ fun HelpMeBroApp(
                             onGenerateAiSummary = vm::generateAiDailyReport,
                             onBuildCsv = vm::buildCsvExport,
                             onBuildJson = vm::buildJsonExport,
-                            onClearLogs = vm::clearLogs,
+                            onClearLogs = {
+                                HumanConsentGate.requestConsent(
+                                    actionId = "clear_trade_logs",
+                                    titleBn = "সব অ্যাক্টিভিটি লগ মুছবেন?",
+                                    titleEn = "Clear All Activity Logs?",
+                                    messageBn = "সব ট্রেড ও অ্যাক্টিভিটি লগ স্থায়ীভাবে মুছে ফেলা হবে। নিশ্চিত করতে অনুমোদন দিন।",
+                                    messageEn = "All recorded trade and activity logs will be permanently cleared. Authorize to proceed.",
+                                    isDestructive = true
+                                ) {
+                                    vm.clearLogs()
+                                }
+                            },
                             onShowMessage = vm::showMessage,
                             modifier = Modifier.weight(1f)
                         )
@@ -590,6 +648,8 @@ fun HelpMeBroApp(
             onShowMessage = vm::showMessage
         )
     }
+
+    HumanConsentDialogHost()
 
     if (isAppLocked) {
         AppLockScreen(

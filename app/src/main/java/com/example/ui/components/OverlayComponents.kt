@@ -1,14 +1,24 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,10 +40,12 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +57,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +71,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,18 +107,33 @@ fun statusColorFor(status: AgentStatus): Color = when (status) {
 @Composable
 fun MainActivationOrb(
     status: AgentStatus,
+    isShieldActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val targetColor = if (isShieldActive) DemoSafeGreen else statusColorFor(status)
     val orbColor by animateColorAsState(
-        targetValue = statusColorFor(status),
+        targetValue = targetColor,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "orb_color"
+    )
+    val stateScale by animateFloatAsState(
+        targetValue = when (status) {
+            AgentStatus.PROCESSING, AgentStatus.SPEAKING -> 1.08f
+            AgentStatus.LISTENING -> 1.05f
+            else -> 1.0f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "orb_state_scale"
     )
     val infiniteTransition = rememberInfiniteTransition(label = "orb_pulse")
     val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = if (status == AgentStatus.LISTENING || status == AgentStatus.SPEAKING) 1.14f else 1.03f,
+        initialValue = 0.93f,
+        targetValue = if (status == AgentStatus.LISTENING || status == AgentStatus.SPEAKING || status == AgentStatus.PROCESSING) 1.15f else 1.03f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (status == AgentStatus.CRITICAL) 450 else 1000),
+            animation = tween(durationMillis = if (status == AgentStatus.CRITICAL) 420 else 950),
             repeatMode = RepeatMode.Reverse
         ),
         label = "orb_scale"
@@ -112,7 +141,8 @@ fun MainActivationOrb(
 
     Box(
         modifier = modifier
-            .size(64.dp)
+            .size(62.dp)
+            .scale(stateScale)
             .testTag("main_activation_orb"),
         contentAlignment = Alignment.Center
     ) {
@@ -124,8 +154,8 @@ fun MainActivationOrb(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            orbColor.copy(alpha = 0.45f),
-                            orbColor.copy(alpha = 0.08f),
+                            orbColor.copy(alpha = 0.48f),
+                            orbColor.copy(alpha = 0.10f),
                             Color.Transparent
                         )
                     )
@@ -133,17 +163,185 @@ fun MainActivationOrb(
         )
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(44.dp)
                 .clip(CircleShape)
-                .background(orbColor.copy(alpha = 0.22f))
+                .background(ObsidianBg.copy(alpha = 0.92f))
                 .border(2.dp, orbColor, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.GraphicEq,
+                imageVector = if (isShieldActive) Icons.Default.Shield else Icons.Default.GraphicEq,
                 contentDescription = status.name,
                 tint = orbColor,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(21.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Compact, high-contrast Floating Command Orb overlay when collapsed over other apps.
+ * Stays unobtrusive while displaying live state + instant tap-to-expand and Crimson STOP pill.
+ */
+@Composable
+fun FloatingCommandOrbOverlay(
+    status: AgentStatus,
+    isSensitiveAppBlocked: Boolean,
+    onExpand: () -> Unit,
+    onEmergencyStop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+    val rimColor = if (isSensitiveAppBlocked) DemoSafeGreen else statusColorFor(status)
+
+    Surface(
+        color = ObsidianBg.copy(alpha = 0.94f),
+        shape = RoundedCornerShape(32.dp),
+        border = BorderStroke(1.5.dp, rimColor),
+        tonalElevation = 10.dp,
+        modifier = modifier
+            .padding(6.dp)
+            .testTag("floating_command_orb_collapsed")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = strings.orbTapToExpand,
+                        onClick = onExpand
+                    )
+                    .testTag("floating_command_orb_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                MainActivationOrb(status = status, isShieldActive = isSensitiveAppBlocked)
+            }
+
+            Column(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onExpand)
+                    .padding(end = 4.dp)
+            ) {
+                Text(
+                    text = if (isSensitiveAppBlocked) "SHIELD" else status.name,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 11.sp,
+                    color = rimColor
+                )
+                Text(
+                    text = if (strings.language == AgentLanguage.ENGLISH) "Tap Orb" else "ট্যাপ করুন",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.sp,
+                    color = TextPrimary
+                )
+            }
+
+            Button(
+                onClick = onEmergencyStop,
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                shape = RoundedCornerShape(22.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = KillSwitchCrimson,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("collapsed_orb_emergency_stop_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Stop,
+                    contentDescription = strings.emergencyStopLabel,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = "STOP",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 11.sp
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Spring-animated container transitioning smoothly between the compact Floating Command Orb
+ * and the expanded Live Interactive Dashboard Card.
+ */
+@Composable
+fun SpringExpandableOverlayContainer(
+    isExpanded: Boolean,
+    status: AgentStatus,
+    isSensitiveAppBlocked: Boolean,
+    blockedPackageName: String,
+    subAgents: List<SubAgentNode>,
+    thoughtLogs: List<ThoughtLog>,
+    latestFinding: ScreenFinding?,
+    isPaused: Boolean,
+    isListeningForCorrection: Boolean,
+    savedRulesCount: Int,
+    onExpand: () -> Unit,
+    onCollapseToOrb: () -> Unit,
+    onInspectNow: () -> Unit,
+    onPauseWork: () -> Unit,
+    onResumeWork: () -> Unit,
+    onVoiceInterrupt: () -> Unit,
+    onCorrectionFieldFocusChanged: (Boolean) -> Unit,
+    onSubmitCorrection: (String) -> Unit,
+    onEmergencyStop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedContent(
+        targetState = isExpanded,
+        transitionSpec = {
+            (fadeIn(animationSpec = tween(180)) + scaleIn(
+                initialScale = 0.88f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )).togetherWith(
+                fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.90f)
+            )
+        },
+        label = "orb_expand_spring",
+        modifier = modifier
+    ) { expanded ->
+        if (!expanded) {
+            FloatingCommandOrbOverlay(
+                status = status,
+                isSensitiveAppBlocked = isSensitiveAppBlocked,
+                onExpand = onExpand,
+                onEmergencyStop = onEmergencyStop
+            )
+        } else {
+            OverlayDashboardCard(
+                status = status,
+                subAgents = subAgents,
+                thoughtLogs = thoughtLogs,
+                latestFinding = latestFinding,
+                isPaused = isPaused,
+                isListeningForCorrection = isListeningForCorrection,
+                isSensitiveAppBlocked = isSensitiveAppBlocked,
+                blockedPackageName = blockedPackageName,
+                savedRulesCount = savedRulesCount,
+                onInspectNow = onInspectNow,
+                onPauseWork = onPauseWork,
+                onResumeWork = onResumeWork,
+                onVoiceInterrupt = onVoiceInterrupt,
+                onCorrectionFieldFocusChanged = onCorrectionFieldFocusChanged,
+                onSubmitCorrection = onSubmitCorrection,
+                onMinimizeOverlay = onCollapseToOrb,
+                onEmergencyStop = onEmergencyStop
             )
         }
     }
@@ -245,6 +443,7 @@ fun ThoughtLogList(
                 Text(
                     text = log.thought,
                     fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
                     color = TextPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -278,7 +477,7 @@ fun EmergencyStopButton(
         Text(
             text = label,
             fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             fontSize = 13.sp
         )
     }
@@ -294,6 +493,8 @@ fun OverlayDashboardCard(
     latestFinding: ScreenFinding? = null,
     isPaused: Boolean = false,
     isListeningForCorrection: Boolean = false,
+    isSensitiveAppBlocked: Boolean = false,
+    blockedPackageName: String = "",
     savedRulesCount: Int = 0,
     onInspectNow: (() -> Unit)? = null,
     onPauseWork: (() -> Unit)? = null,
@@ -309,9 +510,9 @@ fun OverlayDashboardCard(
     var correctionDraft by remember { mutableStateOf("") }
 
     Surface(
-        color = ObsidianBg.copy(alpha = 0.95f),
+        color = ObsidianBg.copy(alpha = 0.96f),
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.5.dp, statusColorFor(status)),
+        border = BorderStroke(1.5.dp, if (isSensitiveAppBlocked) DemoSafeGreen else statusColorFor(status)),
         tonalElevation = 8.dp,
         modifier = modifier
             .fillMaxWidth()
@@ -334,26 +535,27 @@ fun OverlayDashboardCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    MainActivationOrb(status = status)
+                    MainActivationOrb(status = status, isShieldActive = isSensitiveAppBlocked)
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
                             text = AgentIdentityConfig.DISPLAY_NAME_EN,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = TextPrimary
                         )
                         Text(
                             text = statusText,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = statusColorFor(status)
                         )
                         if (savedRulesCount > 0) {
                             Text(
                                 text = if (isEn) "$savedRulesCount active rule(s)" else "$savedRulesCount টি সংশোধন সক্রিয়",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = NeonCyan
                             )
                         }
@@ -370,9 +572,49 @@ fun OverlayDashboardCard(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = strings.hideOverlayDashboard,
-                            tint = TextSecondary,
+                            tint = TextPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+
+            // Banking / Payment App Privacy Shield Banner
+            if (isSensitiveAppBlocked) {
+                Surface(
+                    color = DemoSafeGreen.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, DemoSafeGreen),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("overlay_banking_privacy_shield")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = DemoSafeGreen,
                             modifier = Modifier.size(20.dp)
                         )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.bankingShieldTitle,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = DemoSafeGreen
+                            )
+                            Text(
+                                text = if (blockedPackageName.isNotBlank()) {
+                                    "${strings.bankingShieldBody} ($blockedPackageName)"
+                                } else strings.bankingShieldBody,
+                                fontSize = 11.sp,
+                                color = TextPrimary
+                            )
+                        }
                     }
                 }
             }
@@ -383,7 +625,7 @@ fun OverlayDashboardCard(
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (latestFinding != null) statusColorFor(status).copy(alpha = 0.7f) else ObsidianBorder
+                    if (latestFinding != null) statusColorFor(status).copy(alpha = 0.75f) else ObsidianBorder
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -403,7 +645,7 @@ fun OverlayDashboardCard(
                                 imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = null,
                                 tint = NeonCyan,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
@@ -419,7 +661,7 @@ fun OverlayDashboardCard(
                                 text = latestFinding.confidenceLabel,
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = DemoSafeGreen
                             )
                         }
@@ -437,7 +679,8 @@ fun OverlayDashboardCard(
                         Text(
                             text = latestFinding.details,
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
+                            fontWeight = FontWeight.Medium,
+                            color = TextPrimary.copy(alpha = 0.9f),
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -446,7 +689,7 @@ fun OverlayDashboardCard(
                                 text = "${latestFinding.targetPackage} • ${latestFinding.captureMethod}",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 9.sp,
-                                color = NeonCyan.copy(alpha = 0.8f),
+                                color = NeonCyan.copy(alpha = 0.85f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -482,6 +725,7 @@ fun OverlayDashboardCard(
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = if (isPaused) strings.resumeAgentBtn else strings.inspectScreenBtn,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -502,6 +746,7 @@ fun OverlayDashboardCard(
                             Spacer(Modifier.width(3.dp))
                             Text(
                                 text = strings.pauseAgentBtn,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
                                 maxLines = 1
                             )
@@ -525,6 +770,7 @@ fun OverlayDashboardCard(
                             Spacer(Modifier.width(3.dp))
                             Text(
                                 text = strings.micInterruptBtn,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -595,7 +841,7 @@ fun OverlayDashboardCard(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 125.dp),
+                    .heightIn(max = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(subAgents, key = { it.id }) { node ->
